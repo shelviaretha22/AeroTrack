@@ -704,4 +704,36 @@ class LokasiController extends Controller
                 'Lokasi berhasil dihubungkan dengan tenant.'
             );
     }
+    /** Menampilkan daftar lokasi kosong khusus untuk satu tenant. */
+    public function pilihUntukTenant(Tenant $tenant)
+    {
+        $tenant->load('kerjaSama', 'brand', 'lokasi');
+        if ($tenant->lokasi) {
+            return redirect()->route('kerja-sama')->with('info', 'Tenant ini sudah memiliki lokasi.');
+        }
+        $kerjaSama = $tenant->kerjaSama;
+        $lokasis = Lokasi::where('status', 'Kosong')->whereNull('tenant_id')
+            ->orderBy('terminal')->orderBy('lantai')->orderBy('kode_ruang')->get();
+        $perTenantFlow = true;
+        return view('lokasi.pilih', compact('kerjaSama', 'tenant', 'lokasis', 'perTenantFlow'));
+    }
+
+    /** Menyimpan lokasi untuk tenant yang dipilih secara independen. */
+    public function simpanPilihanTenant(Request $request, Tenant $tenant)
+    {
+        $request->validate(['lokasi_id' => ['required', 'integer', 'exists:lokasis,id']]);
+        if (Lokasi::where('tenant_id', $tenant->id)->exists()) {
+            return redirect()->route('kerja-sama')->with('info', 'Tenant ini sudah memiliki lokasi.');
+        }
+        DB::transaction(function () use ($request, $tenant) {
+            $lokasi = Lokasi::whereKey($request->lokasi_id)->lockForUpdate()->firstOrFail();
+            if ($lokasi->status !== 'Kosong' || $lokasi->tenant_id !== null) {
+                throw ValidationException::withMessages(['lokasi_id' => 'Lokasi ini sudah terisi. Silakan pilih lokasi lain.']);
+            }
+            $lokasi->update(['tenant_id' => $tenant->id, 'status' => 'Terisi']);
+        });
+        return redirect()->route('kerja-sama')->with('success', 'Lokasi berhasil dihubungkan dengan tenant ' . $tenant->nama_tenant . '.');
+    }
+
+
 }

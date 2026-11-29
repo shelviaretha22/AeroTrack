@@ -29,7 +29,6 @@ class Aktivasi extends Model
     protected $casts = [
         'tanggal_pengajuan' => 'date',
         'tanggal_keputusan' => 'date',
-        // Catatan keputusan disimpan terenkripsi.
         'catatan' => 'encrypted',
     ];
 

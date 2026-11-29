@@ -92,7 +92,7 @@
     <section class="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm" aria-label="Progres aktivasi">
         <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <div>
-                <h2 class="text-sm font-bold uppercase tracking-wide text-[#365F65]">Progres Aktivasi</h2>
+                <h2 class="text-base font-bold uppercase tracking-wide text-[#365F65]">Progres Aktivasi</h2>
                 <p class="mt-1 text-sm text-gray-500">Dari pembuatan BA sampai Kontrak Sistem aktif.</p>
             </div>
             <span class="text-sm font-semibold text-[#527D82]">{{ $tahapSelesai }} dari {{ count($tahapProgres) }} tahap selesai</span>
@@ -124,15 +124,15 @@
                         @endif
                     </span>
 
-                    <span class="mt-2 text-[11px] font-semibold leading-tight sm:text-xs
+                    <span class="mt-2 text-xs font-semibold leading-tight
                         {{ $selesai ? 'text-[#365F65]' : ($ditolak ? 'text-red-600' : ($sekarang ? 'text-[#527D82]' : 'text-[#8BA5A2]')) }}">
                         {{ $t['label'] }}
                     </span>
 
                     @if ($sekarang)
-                        <span class="mt-1 rounded-full bg-[#EAF2F1] px-2 py-0.5 text-[10px] font-semibold text-[#365F65]">Berikutnya</span>
+                        <span class="mt-1 rounded-full bg-[#EAF2F1] px-2 py-0.5 text-xs font-semibold text-[#365F65]">Berikutnya</span>
                     @elseif ($ditolak)
-                        <span class="mt-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600">Ditolak</span>
+                        <span class="mt-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-600">Ditolak</span>
                     @endif
                 </li>
             @endforeach
@@ -142,12 +142,12 @@
     {{-- Identitas, kerja sama, lokasi --}}
     <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div class="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-            <h2 class="text-sm font-bold uppercase tracking-wide text-[#365F65]">Tenant</h2>
-            <dl class="mt-3 space-y-2 text-sm">
-                <div><dt class="text-xs text-gray-400">Nama tenant</dt><dd class="text-gray-800">{{ $tenant?->nama_tenant ?: '-' }}</dd></div>
-                <div><dt class="text-xs text-gray-400">Jenis usaha</dt><dd class="text-gray-800">{{ $tenant?->jenis_usaha ?: $kerjaSama->jenis_usaha ?: '-' }}</dd></div>
-                <div><dt class="text-xs text-gray-400">PIC</dt><dd class="text-gray-800">{{ $tenant?->nama_pic ?: '-' }}@if ($tenant?->jabatan_pic) ({{ $tenant->jabatan_pic }})@endif</dd></div>
-                <div><dt class="text-xs text-gray-400">Kontak</dt><dd class="text-gray-800">{{ $tenant?->no_hp_pic ?: '-' }} · {{ $tenant?->email_pic ?: '-' }}</dd></div>
+            <h2 class="text-base font-bold uppercase tracking-wide text-[#365F65]">Tenant</h2>
+            <dl class="mt-3 space-y-3 text-sm">
+                <div><dt class="text-xs font-medium text-gray-500">Nama tenant</dt><dd class="text-gray-800">{{ $tenant?->nama_tenant ?: '-' }}</dd></div>
+                <div><dt class="text-xs font-medium text-gray-500">Jenis usaha</dt><dd class="text-gray-800">{{ $tenant?->jenis_usaha ?: $kerjaSama->jenis_usaha ?: '-' }}</dd></div>
+                <div><dt class="text-xs font-medium text-gray-500">PIC</dt><dd class="text-gray-800">{{ $tenant?->nama_pic ?: '-' }}@if ($tenant?->jabatan_pic) ({{ $tenant->jabatan_pic }})@endif</dd></div>
+                <div><dt class="text-xs font-medium text-gray-500">Kontak</dt><dd class="text-gray-800">{{ $tenant?->no_hp_pic ?: '-' }} · {{ $tenant?->email_pic ?: '-' }}</dd></div>
             </dl>
         </div>
 
@@ -192,7 +192,7 @@
             <div class="flex items-start justify-between gap-3">
                 <div>
                     <h2 class="text-lg font-bold text-gray-800">A. Kontrak Fisik</h2>
-                    <p class="mt-1 text-xs text-gray-500">Posisi BA dan kontrak (otomatis dari data).</p>
+                    <p class="mt-1 text-sm text-gray-500">Posisi BA dan kontrak (otomatis dari data).</p>
                 </div>
                 <span class="inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold {{ $badgeFisik }}">{{ $posisiFisik }}</span>
             </div>
@@ -265,7 +265,7 @@
             <div class="flex items-start justify-between gap-3">
                 <div>
                     <h2 class="text-lg font-bold text-gray-800">B. Kontrak Sistem</h2>
-                    <p class="mt-1 text-xs text-gray-500">Kondisi kontrak di sistem operasional bandara.</p>
+                   <p class="mt-1 text-sm text-gray-500">Kondisi kontrak di sistem operasional bandara.</p>
                 </div>
                 <span class="inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold {{ $badgeSistem }}">{{ $statusSistem }}</span>
             </div>
@@ -324,7 +324,7 @@
             <div class="flex items-start justify-between gap-3">
                 <div>
                     <h2 class="text-lg font-bold text-gray-800">C. Aktivasi</h2>
-                    <p class="mt-1 text-xs text-gray-500">Pengajuan ke Commercial Pusat dan keputusannya.</p>
+                    <p class="mt-1 text-sm text-gray-500">Pengajuan ke Commercial Pusat dan keputusannya.</p>
                 </div>
                 <span class="inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold {{ $badgeAktivasi }}">{{ $statusAktivasi }}</span>
             </div>
@@ -394,7 +394,7 @@
 
     {{-- Riwayat perubahan --}}
     <section class="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <h2 class="text-lg font-bold text-gray-800">Riwayat Perubahan</h2>
+        <h2 class="text-base font-bold text-gray-800">Riwayat Perubahan</h2>
         <div class="mt-3 divide-y divide-gray-100">
             @forelse ($kerjaSama->aktivasiRiwayats as $riwayat)
                 <div class="flex flex-col gap-1 py-3 text-sm sm:flex-row sm:items-start sm:gap-4">
@@ -455,7 +455,7 @@
                         <div id="ttd-upload" class="hidden">
                             <input type="file" name="ttd_file" accept=".png,.jpg,.jpeg"
                                 class="block w-full rounded-xl border border-gray-200 p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-[#EEF6F3] file:px-3 file:py-2 file:font-semibold file:text-[#365F65]">
-                            <p class="mt-1 text-xs text-gray-500">PNG atau JPG, maksimal 2 MB.</p>
+                            <p class="mt-1 text-sm text-gray-500">PNG atau JPG, maksimal 2 MB.</p>
                         </div>
                     </div>
 
@@ -558,7 +558,7 @@
                         <input id="dokumen-keputusan" type="file" name="dokumen_keputusan" required
                             accept=".pdf,.jpg,.jpeg,.png"
                             class="block w-full rounded-xl border border-gray-200 p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-[#EEF6F3] file:px-3 file:py-2 file:font-semibold file:text-[#365F65]">
-                        <p class="mt-1 text-xs text-gray-500">PDF, JPG, JPEG, atau PNG. Maksimal 5 MB.</p>
+                        <p class="mt-1 text-sm text-gray-500">PDF, JPG, JPEG, atau PNG. Maksimal 5 MB.</p>
                     </div>
 
                     <div>
@@ -574,7 +574,7 @@
                             autocomplete="current-password" required
                             placeholder="Password akun yang sedang login"
                             class="{{ $inputClass }}">
-                        <p class="mt-1 text-xs text-gray-500">Diminta karena keputusan tidak dapat diedit setelah disimpan.</p>
+                        <p class="mt-1 text-sm text-gray-500">Diminta karena keputusan tidak dapat diedit setelah disimpan.</p>
                         @error('password_konfirmasi')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror

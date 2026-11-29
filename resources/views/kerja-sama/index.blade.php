@@ -212,332 +212,239 @@
         
 {{-- TABLE --}}
 <div class="bg-white rounded-2xl border border-[#DCE6E4] shadow-sm overflow-hidden">
-
     <div class="px-6 py-5 border-b border-[#DCE6E4]">
-        <h2 class="text-base font-bold text-[#365F65]">
-            Daftar Kerja Sama
-        </h2>
-        <p class="mt-1 text-xs text-[#8BA5A2]">
-            Kelola kerja sama, data tenant, lokasi, dan pengajuan berita acara.
-        </p>
+        <h2 class="text-base font-bold text-[#365F65]">Daftar Kerja Sama</h2>
+        <p class="mt-1 text-xs text-[#8BA5A2]">Kelola kerja sama induk beserta brand dan tenant yang terdaftar di dalamnya.</p>
     </div>
 
-    @if ($kerjaSamas->count() > 0)
+    @if (session('error'))
+        <div class="m-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{{ session('error') }}</div>
+    @endif
 
+    @if ($kerjaSamas->isNotEmpty())
         <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-
-                <thead class="bg-[#F3F6F5]">
+            <table class="w-full min-w-[1450px] text-sm">                <thead class="bg-[#F3F6F5] text-[#365F65]">
                     <tr class="text-left">
-                        <th class="px-5 py-4 font-semibold text-[#365F65]">No.</th>
-                        <th class="px-5 py-4 font-semibold text-[#365F65]">Mitra Usaha</th>
-                        <th class="px-5 py-4 font-semibold text-[#365F65]">Periode</th>
-                        <th class="px-5 py-4 font-semibold text-[#365F65]">Data Tenant</th>
-                        <th class="px-5 py-4 font-semibold text-[#365F65]">Lokasi</th>
-                        <th class="px-5 py-4 font-semibold text-[#365F65]">Berita Acara</th>
-                        <th class="px-5 py-4 font-semibold text-[#365F65]">Status</th>
-                        <th class="px-5 py-4 text-right font-semibold text-[#365F65]">Aksi</th>
+                        <th class="px-4 py-4">No.</th>
+                        <th class="px-4 py-4">Mitra Usaha<br><span class="text-xs font-normal">(No. Kerja Sama)</span></th>
+                        <th class="px-4 py-4">Brand &amp; Tenant</th>
+                        <th class="px-4 py-4">Total Tenant</th>
+                        <th class="px-4 py-4">Progress</th>
+                        <th class="px-4 py-4">Status</th>
+                        <th class="px-4 py-4 text-right">Aksi</th>
                     </tr>
                 </thead>
-
                 <tbody class="divide-y divide-[#DCE6E4]">
-
-                    @foreach ($kerjaSamas as $index => $kerjaSama)
-
+                    @foreach ($kerjaSamas as $index => $ks)
                         @php
-    $tenant = $kerjaSama->tenant
-        ?? \App\Models\Tenant::where('kerja_sama_id', $kerjaSama->id)->first();
-
-    $lokasi = $tenant
-        ? \App\Models\Lokasi::where('tenant_id', $tenant->id)->first()
-        : null;
-
-    $tenantLengkap = $tenant !== null;
-    $lokasiLengkap = $lokasi !== null;
-
-    $statusTampil = $kerjaSama->status_otomatis
-        ?? $kerjaSama->status
-        ?? 'Draft';
-
-    $dataSiapBA = $tenantLengkap && $lokasiLengkap;
-@endphp
-
-                        <tr class="hover:bg-[#F8FAF9] transition align-top">
-
-                            {{-- NOMOR --}}
-                            <td class="px-5 py-4">
-                                <span class="font-semibold text-[#365F65]">
-                                    {{ 'KS-' . str_pad($kerjaSama->id, 3, '0', STR_PAD_LEFT) }}
-                                </span>
+                            $brands = $ks->brands;
+                            $tenants = $ks->tenants;
+                            $totalTenant = $tenants->count();
+                            $tenantWithLocation = $tenants->filter(fn($t) => $t->lokasi)->count();
+                            $tenantWithFinalBa = $tenants->filter(fn($t) => $t->baFinalTersedia() || $t->kontrakTerbaru?->ba_path || $ks->berita_acara_final_path)->count();
+                            $status = $ks->status ?: 'Draft';
+                        @endphp
+                        <tr class="align-top hover:bg-[#FAFCFB]">
+                            <td class="px-4 py-4 font-semibold text-[#365F65]">{{ $index + 1 }}</td>
+                            <td class="px-4 py-4 min-w-[190px]">
+                                <div class="font-semibold text-[#365F65]">{{ $ks->mitra_usaha }}</div>
+                                <div class="mt-1 text-xs text-[#78918E]">{{ $ks->nomor_kerja_sama ?: 'KS-' . str_pad($ks->id, 3, '0', STR_PAD_LEFT) }}</div>
+                                <div class="mt-1 text-xs text-[#8BA5A2]">Diajukan {{ optional($ks->tanggal_pengajuan)->format('d M Y') ?: '-' }}</div>
                             </td>
+                                
+<td class="px-4 py-3 min-w-[680px]">
+    <div class="space-y-3">
 
-                            {{-- MITRA USAHA --}}
-                            <td class="px-5 py-4 min-w-[220px]">
-                                <p class="font-semibold text-[#365F65]">
-                                    {{ $kerjaSama->mitra_usaha }}
-                                </p>
+        @forelse ($brands as $brand)
 
-                                <p class="mt-1 text-xs text-[#527D82]">
-                                    Brand: {{ $kerjaSama->brand ?: '-' }}
-                                </p>
+            <div class="overflow-hidden rounded-xl border border-[#DCE6E4]">
 
-                                <p class="mt-1 text-xs text-[#8BA5A2]">
-                                    {{ $kerjaSama->jenis_usaha }}
-                                    ·
-                                    {{ $kerjaSama->bentuk_kerja_sama }}
-                                </p>
+                {{-- HEADER BRAND --}}
+                <div class="flex items-center justify-between px-3 py-3">
+                    <span class="font-semibold text-[#365F65]">
+                        {{ $brand->nama_brand }}
+                    </span>
 
-                                <p class="mt-1 text-xs text-[#8BA5A2]">
-                                    PIC: {{ $kerjaSama->pic_commercial ?: '-' }}
-                                </p>
-                            </td>
+                    <span class="text-xs text-[#78918E]">
+                        {{ $brand->tenants->count() }} Tenant
+                    </span>
+                </div>
 
-                            {{-- PERIODE --}}
-                            <td class="px-5 py-4 min-w-[150px]">
-                                <p class="text-[#365F65]">
-                                    {{ $kerjaSama->tanggal_mulai
-                                        ? $kerjaSama->tanggal_mulai->format('d M Y')
-                                        : 'Belum ditentukan' }}
-                                </p>
+                <div class="overflow-x-auto px-3 pb-3">
+                    <div style="min-width: 640px;">
 
-                                <p class="mt-1 text-xs text-[#8BA5A2]">
-                                    s/d
-                                    {{ $kerjaSama->tanggal_berakhir
-                                        ? $kerjaSama->tanggal_berakhir->format('d M Y')
-                                        : '-' }}
-                                </p>
-                            </td>
+                        {{-- HEADER KOLOM --}}
+                        <div
+                            class="grid items-center gap-2 border-t border-[#EDF1F0] bg-[#F7FAF9] px-2 py-3 text-xs font-semibold text-[#78918E]"
+                            style="grid-template-columns: 1.3fr 1fr 1fr 1.2fr;"
+                        >
+                            <div>Nama Tenant</div>
+                            <div>Data Tenant</div>
+                            <div>Data Lokasi</div>
+                            <div>Berita Acara</div>
+                        </div>
 
-                            {{-- DATA TENANT --}}
-                            <td class="px-5 py-4 min-w-[140px]">
-                                @if ($tenantLengkap)
-                                    <p class="font-medium text-[#365F65]">
-                                        {{ $tenant->nama_tenant }}
-                                    </p>
+                        @forelse ($brand->tenants as $tenant)
 
-                                    <a
-                                        href="{{ route('tenant.show', $tenant->id) }}"
-                                        class="inline-flex mt-2 px-3 py-2 rounded-lg
-                                               bg-[#E8F0EF] text-[#365F65]
-                                               text-xs font-semibold hover:bg-[#DCEAE7]"
-                                    >
-                                        Lihat Tenant
-                                    </a>
-                                @else
-                                    <p class="text-xs text-[#8BA5A2] mb-2">
-                                        Belum diisi
-                                    </p>
+                            @php
+                                $hasTenantData =
+                                    filled($tenant->nama_tenant) &&
+                                    filled($tenant->mitra_usaha) &&
+                                    filled($tenant->jenis_usaha) &&
+                                    filled($tenant->bentuk_kerja_sama) &&
+                                    filled($tenant->nama_pic) &&
+                                    filled($tenant->no_hp_pic);
 
-                                    <a
-                                        href="{{ route('tenant.create', ['kerja_sama_id' => $kerjaSama->id]) }}"
-                                        class="inline-flex px-3 py-2 rounded-lg
-                                               bg-[#365F65] text-white
-                                               text-xs font-semibold hover:bg-[#2D5055]"
-                                    >
-                                        + Isi Tenant
-                                    </a>
-                                @endif
-                            </td>
+                                $hasLocation = $tenant->lokasi !== null;
+                                $hasFinalBa = $ks->baFinalTersedia();
+                            @endphp
 
-                            {{-- LOKASI --}}
-                            <td class="px-5 py-4 min-w-[140px]">
-                                @if ($lokasiLengkap)
-                                    <p class="font-medium text-[#365F65]">
-                                        {{ $lokasi->lokasi }}
-                                    </p>
+                            {{-- BARIS DATA TENANT --}}
+                            <div
+                                class="grid items-center gap-2 border-b border-[#EDF1F0] px-2 py-3 last:border-0"
+                                style="grid-template-columns: 1.3fr 1fr 1fr 1.2fr;"
+                            >
 
-                                    <p class="mt-1 text-xs text-[#8BA5A2]">
-                                        Terminal {{ $lokasi->terminal }}
-                                    </p>
+                                {{-- NAMA TENANT --}}
+                                <div class="font-medium text-sm text-[#365F65]">
+                                    {{ $tenant->nama_tenant }}
+                                </div>
 
-                                    <a
-                                        href="{{ route('lokasi.show', $lokasi->id) }}"
-                                        class="inline-flex mt-2 px-3 py-2 rounded-lg
-                                               bg-[#E8F0EF] text-[#365F65]
-                                               text-xs font-semibold hover:bg-[#DCEAE7]"
-                                    >
-                                        Lihat Lokasi
-                                    </a>
-                                @else
-                                    <p class="text-xs text-[#8BA5A2] mb-2">
-                                        Belum diisi
-                                    </p>
-
-                                    @if ($tenantLengkap)
+                                {{-- DATA TENANT --}}
+                                <div>
+                                    @if ($hasTenantData)
+                                        <span class="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                                            Lengkap
+                                        </span>
+                                    @else
                                         <a
-                                            href="{{ route('kerja-sama.lokasi.pilih', $kerjaSama->id) }}"
-                                            class="inline-flex px-3 py-2 rounded-lg
-                                                   bg-[#365F65] text-white
-                                                   text-xs font-semibold hover:bg-[#2D5055]"
+                                            href="{{ route('tenant.edit', $tenant->id) }}"
+                                            class="inline-flex whitespace-nowrap rounded-lg border border-[#DCE6E4] px-3 py-2 text-xs font-semibold text-[#365F65]"
                                         >
-                                            + Isi Lokasi
+                                            Isi Data Tenant
+                                        </a>
+                                    @endif
+                                </div>
+
+                                {{-- DATA LOKASI --}}
+                                <div>
+                                    @if ($hasLocation)
+                                        <span class="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                                            Lengkap
+                                        </span>
+                                    @else
+                                        <a
+                                            href="{{ route('tenant.lokasi.pilih', $tenant->id) }}"
+                                            class="inline-flex whitespace-nowrap rounded-lg border border-[#DCE6E4] px-3 py-2 text-xs font-semibold text-[#365F65]"
+                                        >
+                                            Isi Data Lokasi
+                                        </a>
+                                    @endif
+                                </div>
+
+                                {{-- BERITA ACARA --}}
+                                <div>
+                                    @if ($hasFinalBa)
+                                        <a
+                                            href="{{ route('kerja-sama.berita-acara.final', $ks->id) }}"
+                                            target="_blank"
+                                            rel="noopener"
+                                            class="inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-[#365F65] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#2D5055]"
+                                        >
+                                            Lihat Berita Acara
                                         </a>
                                     @else
-                                        <button
-                                            type="button"
-                                            disabled
-                                            title="Isi data tenant terlebih dahulu"
-                                            class="inline-flex px-3 py-2 rounded-lg
-                                                   bg-gray-100 text-gray-400
-                                                   text-xs font-semibold cursor-not-allowed"
+                                        <a
+                                            href="{{ route('kerja-sama.berita-acara', $ks->id) }}"
+                                            class="inline-flex items-center justify-center whitespace-nowrap rounded-xl border border-[#DCE6E4] px-4 py-2.5 text-xs font-semibold text-[#365F65] transition hover:bg-[#F0F6F4]"
                                         >
-                                            + Isi Lokasi
-                                        </button>
+                                            Buat Berita Acara
+                                        </a>
                                     @endif
-                                @endif
-                            </td>
+                                </div>
+                            </div>
 
-                            {{-- BERITA ACARA --}}
-                            <td class="px-5 py-4 min-w-[140px]">
-                                
-@if ($dataSiapBA)
-    <a href="{{ route('kerja-sama.berita-acara', $kerjaSama->id) }}"
-       style="display: inline-block; padding: 8px 12px; background: #365f65; color: white; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
-        {{ $kerjaSama->berita_acara_path ? 'Berita Acara' : 'Cetak Berita Acara' }}
-    </a>
-    @if ($kerjaSama->berita_acara_path)
-        <span style="display: block; margin-top: 6px; font-size: 11px; font-weight: 600; color: {{ $kerjaSama->baFinalTersedia() ? '#166534' : '#92400e' }};">
-            {{ $kerjaSama->baFinalTersedia() ? 'BA Final terunggah' : 'Belum TTD · unggah BA final' }}
-        </span>
-    @endif
-@else
-    <span style="display: inline-block; padding: 8px 12px; background: #e5e7eb; color: #6b7280; border-radius: 6px; font-size: 12px;">
-        Belum Siap
-    </span>
-@endif
+                        @empty
 
-                            </td>
+                            {{-- BELUM ADA TENANT --}}
+                            <div
+                                class="grid items-center gap-2 border-b border-[#EDF1F0] px-2 py-3"
+                                style="grid-template-columns: 1.3fr 1fr 1fr 1.2fr;"
+                            >
+                                <div class="text-sm text-[#9AAEAB]">
+                                    Belum diisi
+                                </div>
 
-                            {{-- STATUS --}}
-                            <td class="px-5 py-4">
-                                @if ($statusTampil === 'Aktivasi')
-                                    <span class="inline-flex px-3 py-1.5 rounded-full
-                                                 bg-[#EDF6F4] text-[#365F65]
-                                                 text-xs font-semibold">
-                                        Aktivasi
-                                    </span>
-                                @elseif ($statusTampil === 'Pengajuan BA')
-                                    <span class="inline-flex px-3 py-1.5 rounded-full
-                                                 bg-[#E8F0EF] text-[#365F65]
-                                                 text-xs font-semibold">
-                                        Pengajuan BA
-                                    </span>
-                                @elseif ($statusTampil === 'Proses')
-                                    <span class="inline-flex px-3 py-1.5 rounded-full
-                                                 bg-[#FFF8E7] text-[#8A6A17]
-                                                 text-xs font-semibold">
-                                        Proses
-                                    </span>
-                                @else
-                                    <span class="inline-flex px-3 py-1.5 rounded-full
-                                                 bg-[#F3F6F5] text-[#6B8582]
-                                                 text-xs font-semibold">
-                                        Draft
-                                    </span>
-                                @endif
-                            </td>
-
-                            {{-- AKSI --}}
-                            <td class="px-5 py-4">
-                                <div class="flex items-center justify-end gap-2">
-
+                                <div>
                                     <a
-                                        href="{{ route('kerja-sama.show', $kerjaSama->id) }}"
-                                        title="Detail"
-                                        class="w-9 h-9 rounded-lg bg-[#F3F6F5]
-                                               text-[#527D82] flex items-center justify-center
-                                               hover:bg-[#DCEAE7]"
+                                        href="{{ route('tenant.create', ['kerja_sama_id' => $ks->id, 'brand_id' => $brand->id]) }}"
+                                        class="inline-flex whitespace-nowrap rounded-lg border border-[#DCE6E4] px-3 py-2 text-xs font-semibold text-[#365F65]"
                                     >
-                                        <svg class="w-4 h-4" fill="none"
-                                             stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round"
-                                                  stroke-linejoin="round" stroke-width="2"
-                                                  d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75 6.75-9.75 6.75S2.25 12 2.25 12z"/>
-                                            <circle cx="12" cy="12" r="2.5"/>
-                                        </svg>
+                                        Isi Data Tenant
                                     </a>
+                                </div>
 
-                                    <a
-                                        href="{{ route('kerja-sama.edit', $kerjaSama->id) }}"
-                                        title="Edit"
-                                        class="w-9 h-9 rounded-lg bg-[#EEF3F2]
-                                               text-[#365F65] flex items-center justify-center
-                                               hover:bg-[#DCE6E4]"
-                                    >
-                                        <svg class="w-4 h-4" fill="none"
-                                             stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round"
-                                                  stroke-linejoin="round" stroke-width="2"
-                                                  d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z"/>
-                                        </svg>
-                                    </a>
+                                <div class="text-xs text-[#9AAEAB]">
+                                    Menunggu tenant
+                                </div>
 
-                                    <form
-                                        action="{{ route('kerja-sama.destroy', $kerjaSama->id) }}"
-                                        method="POST"
-                                        onsubmit="return confirm('Yakin ingin menghapus data kerja sama ini?')"
-                                    >
-                                        @csrf
-                                        @method('DELETE')
+                                <div class="text-xs text-[#9AAEAB]">
+                                    Menunggu tenant
+                                </div>
+                            </div>
 
-                                        <button
-                                            type="submit"
-                                            title="Hapus"
-                                            class="w-9 h-9 rounded-lg bg-[#FCEEEE]
-                                                   text-[#B54B4B] flex items-center justify-center
-                                                   hover:bg-[#F8DCDC]"
-                                        >
-                                            <svg class="w-4 h-4" fill="none"
-                                                 stroke="currentColor" viewBox="0 0 24 24">
-                                                <path stroke-linecap="round"
-                                                      stroke-linejoin="round" stroke-width="2"
-                                                      d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2M19 6l-1 15H6L5 6M10 11v6M14 11v6"/>
-                                            </svg>
-                                        </button>
-                                    </form>
+                        @endforelse
 
+                    </div>
+                </div>
+
+            </div>
+
+        @empty
+
+            <div class="rounded-xl border border-dashed border-[#DCE6E4] px-3 py-4 text-xs text-[#8BA5A2]">
+                Belum ada brand.
+
+                <a
+                    href="{{ route('tenant.create', ['kerja_sama_id' => $ks->id]) }}"
+                    class="font-semibold text-[#365F65] underline"
+                >
+                    Isi Tenant
+                </a>
+            </div>
+
+        @endforelse
+
+    </div>
+</td>
+                            <td class="px-4 py-4">
+                                <div class="font-semibold text-[#365F65]">{{ $totalTenant }}</div>
+                                <div class="mt-1 text-xs text-[#8BA5A2]">{{ $brands->count() }} brand</div>
+                            </td>
+                            <td class="px-4 py-4 min-w-[180px] text-xs text-[#527D82]">
+                                <div>Tenant: {{ $totalTenant }}/{{ $totalTenant }}</div>
+                                <div class="mt-1">Lokasi: {{ $tenantWithLocation }}/{{ $totalTenant }}</div>
+                                <div class="mt-1">BA final: {{ $tenantWithFinalBa }}/{{ $totalTenant }}</div>
+                            </td>
+                            <td class="px-4 py-4"><span class="rounded-full bg-[#F1F5F4] px-3 py-1.5 text-xs font-semibold text-[#527D82]">{{ $status }}</span></td>
+                            <td class="px-4 py-4">
+                                <div class="flex justify-end gap-2">
+                                    <a href="{{ route('kerja-sama.show', $ks->id) }}" title="Detail" class="flex h-9 w-9 items-center justify-center rounded-lg bg-[#F3F6F5] text-[#527D82]"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75 6.75-9.75 6.75S2.25 12 2.25 12z"/><circle cx="12" cy="12" r="2.5"/></svg></a>
+                                    <a href="{{ route('kerja-sama.edit', $ks->id) }}" title="Edit" class="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-700"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z"/></svg></a>
+                                    <form action="{{ route('kerja-sama.destroy', $ks->id) }}" method="POST" onsubmit="return confirm('Hapus Kerja Sama Induk beserta seluruh Brand dan Tenant? Penghapusan ditolak jika ada BA final atau Kontrak.')">@csrf @method('DELETE')<button title="Hapus" class="flex h-9 w-9 items-center justify-center rounded-lg bg-red-50 text-red-600"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2M19 6l-1 15H6L5 6M10 11v6M14 11v6"/></svg></button></form>
                                 </div>
                             </td>
-
                         </tr>
-
                     @endforeach
-
                 </tbody>
             </table>
         </div>
-
     @else
-
         <div class="px-6 py-16 text-center">
-            <div class="mx-auto w-16 h-16 rounded-2xl bg-[#E8F0EF]
-                        flex items-center justify-center">
-                <svg class="w-8 h-8 text-[#365F65]" fill="none"
-                     stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round"
-                          stroke-width="1.7"
-                          d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h6l4 4v12a2 2 0 01-2 2z"/>
-                </svg>
-            </div>
-
-            <h3 class="mt-5 text-base font-bold text-[#365F65]">
-                Belum Ada Data Kerja Sama
-            </h3>
-
-            <p class="mt-2 text-sm text-[#8BA5A2]">
-                Tambahkan data kerja sama untuk mulai mengisi tenant dan lokasi.
-            </p>
-
-            <a
-                href="{{ route('kerja-sama.create') }}"
-                class="inline-flex items-center gap-2 mt-5 px-5 py-3 rounded-xl
-                       bg-[#365F65] text-white text-sm font-semibold
-                       hover:bg-[#2D5055]"
-            >
-                + Tambah Kerja Sama
-            </a>
+            <h3 class="text-base font-bold text-[#365F65]">Belum Ada Data Kerja Sama</h3>
+            <p class="mt-2 text-sm text-[#8BA5A2]">Tambahkan data kerja sama untuk mulai mengisi brand dan tenant.</p>
+            <a href="{{ route('kerja-sama.create') }}" class="mt-5 inline-flex rounded-xl bg-[#365F65] px-5 py-3 text-sm font-semibold text-white">+ Tambah Kerja Sama</a>
         </div>
-
     @endif
 </div>
 

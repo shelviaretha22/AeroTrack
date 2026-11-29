@@ -58,6 +58,20 @@ Route::middleware('auth')->prefix('tenant')->name('tenant.')->group(function () 
         ->name('laporan.excel');
 });
 
+// TENANT - BRAND, DETAIL MITRA, DAN BERITA ACARA PER TENANT
+Route::middleware('auth')->group(function () {
+    Route::post('/tenant/brand', [TenantController::class, 'storeBrand'])->name('tenant.brand.store');
+    Route::get('/tenant/brand/{brand}', [TenantController::class, 'showBrand'])->name('tenant.brand.show');
+    Route::get('/tenant/brand/{brand}/edit', [TenantController::class, 'editBrand'])->name('tenant.brand.edit');
+    Route::put('/tenant/brand/{brand}', [TenantController::class, 'updateBrand'])->name('tenant.brand.update');
+    Route::delete('/tenant/brand/{brand}', [TenantController::class, 'destroyBrand'])->name('tenant.brand.destroy');
+    Route::get('/tenant/mitra/{kerjaSama}', [TenantController::class, 'showMitra'])->name('tenant.mitra.show');
+    Route::get('/tenant/{tenant}/berita-acara', [TenantController::class, 'beritaAcaraTenant'])->name('tenant.ba.create');
+    Route::get('/tenant/{tenant}/berita-acara/draft', [TenantController::class, 'lihatDraftBeritaAcaraTenant'])->name('tenant.ba.draft');
+    Route::post('/tenant/{tenant}/berita-acara/final', [TenantController::class, 'uploadBeritaAcaraFinal'])->name('tenant.ba.final.upload');
+    Route::get('/tenant/{tenant}/berita-acara/final', [TenantController::class, 'lihatBeritaAcaraFinal'])->name('tenant.ba.final');
+});
+
 // TENANT
 Route::resource('/tenant', TenantController::class)
     ->middleware('auth');
@@ -85,6 +99,11 @@ Route::resource('/lokasi', LokasiController::class)
 // ================================
 // LOKASI - KERJA SAMA
 // ================================
+
+Route::middleware('auth')->group(function () {
+    Route::get('/tenant/{tenant}/pilih-lokasi', [LokasiController::class, 'pilihUntukTenant'])->name('tenant.lokasi.pilih');
+    Route::post('/tenant/{tenant}/pilih-lokasi', [LokasiController::class, 'simpanPilihanTenant'])->name('tenant.lokasi.simpan');
+});
 
 Route::get(
     '/kerja-sama/{kerjaSama}/pilih-lokasi',
@@ -220,11 +239,17 @@ Route::middleware('auth')->group(function () {
         [KontrakController::class, 'index']
     )->name('kontrak');
 
-    // Membuat kontrak dari Kerja Sama
+    // Membuat kontrak dari Kerja Sama (kompatibilitas data lama)
     Route::post(
         '/kontrak/buat/{kerjaSamaId}',
         [KontrakController::class, 'store']
     )->name('kontrak.store');
+
+    // Membuat kontrak berdasarkan Tenant
+    Route::post(
+        '/kontrak/tenant/{tenant}',
+        [KontrakController::class, 'storeTenant']
+    )->name('kontrak.store-tenant');
 
     // DRILL-DOWN DASHBOARD KONTRAK
     Route::get(
@@ -287,6 +312,52 @@ Route::middleware('auth')->group(function () {
     // UPLOAD DOKUMEN KONTRAK FINAL
     // =================================
 
+    // =================================
+    // PENGAKHIRAN KONTRAK
+    // =================================
+
+    // Form pengajuan pengakhiran kontrak
+    Route::get(
+        '/kontrak/{id}/akhiri',
+        [KontrakController::class, 'formAkhiri']
+    )->name('kontrak.akhiri.form');
+
+    // Menyimpan pengajuan pengakhiran kontrak
+    Route::post(
+        '/kontrak/{id}/akhiri',
+        [KontrakController::class, 'ajukanPengakhiran']
+    )->name('kontrak.akhiri.ajukan');
+
+    // Menampilkan PDF surat pengajuan pengakhiran
+    Route::get(
+        '/kontrak/{id}/surat-pengajuan-pengakhiran',
+        [KontrakController::class, 'lihatSuratPengajuanPengakhiran']
+    )->name('kontrak.suratPengajuanPengakhiran');
+
+    // Mengunduh PDF surat pengajuan pengakhiran
+    Route::get(
+        '/kontrak/{id}/surat-pengajuan-pengakhiran/download',
+        [KontrakController::class, 'unduhSuratPengajuanPengakhiran']
+    )->name('kontrak.suratPengajuanPengakhiran.download');
+
+    // Menampilkan halaman pengakhiran kontrak.
+    Route::get(
+        '/kontrak/{id}/akhiri',
+        [KontrakController::class, 'formAkhiri']
+    )->name('kontrak.akhiri.form');
+
+    // Menyimpan pengajuan pengakhiran dari Pihak Komersil.
+    Route::post(
+        '/kontrak/{id}/akhiri/pengajuan',
+        [KontrakController::class, 'ajukanPengakhiran']
+    )->name('kontrak.akhiri.pengajuan');
+
+    // Menyimpan pencatatan keputusan Commercial Pusat.
+    Route::post(
+        '/kontrak/{id}/akhiri/keputusan',
+        [KontrakController::class, 'simpanKeputusanPengakhiran']
+    )->name('kontrak.akhiri.keputusan');
+
     // Menampilkan halaman upload dokumen final
     Route::get(
         '/kontrak/{id}/upload-final',
@@ -320,6 +391,12 @@ Route::middleware('auth')->group(function () {
     // =================================
     // PDF FINAL
     // =================================
+
+    // Dokumen keputusan pengakhiran kontrak
+    Route::get(
+        '/kontrak/{id}/dokumen-pengakhiran',
+        [KontrakController::class, 'dokumenPengakhiran']
+    )->name('kontrak.dokumenPengakhiran');
 
     Route::get(
         '/kontrak/{id}/final-pdf',
