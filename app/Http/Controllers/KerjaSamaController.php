@@ -21,45 +21,44 @@ class KerjaSamaController extends Controller
      */
     private function tentukanStatus(KerjaSama $kerjaSama): string
     {
-        if (
-            $kerjaSama->berita_acara_path &&
-            Storage::disk('local')->exists($kerjaSama->berita_acara_path)
-        ) {
+        // Pertahankan kategori status lama, tetapi hitung kelengkapan
+        // secara agregat untuk seluruh tenant di bawah kerja sama induk.
+        $baLegacyTersedia = $kerjaSama->berita_acara_path
+            && Storage::disk('local')->exists($kerjaSama->berita_acara_path);
+        $baTenantTersedia = $kerjaSama->tenants->contains(function ($tenant) {
+            return $tenant->berita_acara_path
+                && Storage::disk('local')->exists($tenant->berita_acara_path);
+        });
+        if ($baLegacyTersedia || $baTenantTersedia) {
             return 'Aktivasi';
         }
 
-        $tenant = Tenant::where(
-            'kerja_sama_id',
-            $kerjaSama->id
-        )->first();
-
-        $lokasiLengkap = $tenant
-            ? Lokasi::where('tenant_id', $tenant->id)->exists()
-            : false;
-
-        if (!$tenant && !$lokasiLengkap) {
+        $tenants = $kerjaSama->tenants;
+        if ($tenants->isEmpty()) {
             return 'Draft';
         }
 
-        if (!$tenant || !$lokasiLengkap) {
+        $tenantIds = $tenants->pluck('id');
+        $lokasiTerisi = Lokasi::whereIn('tenant_id', $tenantIds)->count();
+        if ($lokasiTerisi === 0 || $lokasiTerisi < $tenants->count()) {
             return 'Proses';
         }
 
         return 'Pengajuan BA';
     }
 
-    /**
-     * Menampilkan daftar Kerja Sama.
-     */
+    /** Dashboard induk: Mitra -> Brand -> Tenant. */
     public function index()
     {
-        $kerjaSamas = KerjaSama::with(['tenant', 'lokasi'])
-            ->latest()
-            ->get();
+        $kerjaSamas = KerjaSama::with([
+            'brands.tenants.lokasi',
+            'brands.tenants.kontrakTerbaru',
+            'tenants.lokasi', 'tenants.kontrakTerbaru',
+            'tenant', 'lokasi',
+        ])->latest()->get();
 
         foreach ($kerjaSamas as $kerjaSama) {
-            $kerjaSama->status_otomatis =
-                $this->tentukanStatus($kerjaSama);
+            $kerjaSama->status_otomatis = $this->tentukanStatus($kerjaSama);
         }
 
         return view('kerja-sama.index', compact('kerjaSamas'));
@@ -70,7 +69,11 @@ class KerjaSamaController extends Controller
      */
     public function create()
     {
-        return view('kerja-sama.create');
+        $last = KerjaSama::whereNotNull('nomor_kerja_sama')->pluck('nomor_kerja_sama')
+            ->map(fn ($n) => preg_match('/^KS-(\\d+)$/', (string) $n, $m) ? (int) $m[1] : 0)
+            ->max() ?? 0;
+        $nomorKerjaSamaBerikutnya = 'KS-' . str_pad($last + 1, 3, '0', STR_PAD_LEFT);
+        return view('kerja-sama.create', compact('nomorKerjaSamaBerikutnya'));
     }
 
     /**
@@ -80,59 +83,36 @@ public function store(Request $request)
 {
     $validated = $request->validate([
         'mitra_usaha' => ['required', 'string', 'max:255'],
-        'brand' => ['nullable', 'string', 'max:255'],
-        'jenis_usaha' => [
-            'required',
-            'in:F&B,Retail,Service,Lounge,Duty Free,UMKM',
-        ],
-        'tanggal_pengajuan' => ['required', 'date'],
-        'tanggal_mulai' => ['nullable', 'date'],
-        'tanggal_berakhir' => [
-            'nullable',
-            'date',
-            'after_or_equal:tanggal_mulai',
-        ],
         'pic_commercial' => ['required', 'string', 'max:255'],
         'jabatan_pic_commercial' => ['nullable', 'string', 'max:255'],
         'catatan' => ['nullable', 'string'],
+        'tanggal_pengajuan' => ['nullable', 'date', 'before_or_equal:today'],
     ]);
 
     DB::transaction(function () use ($validated) {
-        $nomorTerakhir = KerjaSama::whereNotNull('nomor_kerja_sama')
-            ->lockForUpdate()
-            ->pluck('nomor_kerja_sama')
-            ->map(function ($nomor) {
-                if (preg_match('/^KS-(\d+)$/', $nomor, $matches)) {
-                    return (int) $matches[1];
-                }
-
-                return 0;
-            })
+        $last = KerjaSama::whereNotNull('nomor_kerja_sama')
+            ->lockForUpdate()->pluck('nomor_kerja_sama')
+            ->map(fn ($n) => preg_match('/^KS-(\d+)$/', (string) $n, $m) ? (int) $m[1] : 0)
             ->max() ?? 0;
 
-        $nomorBaru = 'KS-' . str_pad(
-            $nomorTerakhir + 1,
-            3,
-            '0',
-            STR_PAD_LEFT
-        );
-
-        $kerjaSama = new KerjaSama();
-
-        $kerjaSama->fill($validated);
-
-        // Bentuk kerja sama ditetapkan otomatis.
-        $kerjaSama->bentuk_kerja_sama = 'Revenue Sharing';
-
-        $kerjaSama->nomor_kerja_sama = $nomorBaru;
-        $kerjaSama->status = 'Draft';
-
-        $kerjaSama->save();
+        $ks = new KerjaSama();
+        $ks->nomor_kerja_sama = 'KS-' . str_pad($last + 1, 3, '0', STR_PAD_LEFT);
+        $ks->mitra_usaha = $validated['mitra_usaha'];
+        // Kolom legacy NOT NULL dipertahankan untuk kompatibilitas modul lama.
+        $ks->brand = null;
+        $ks->jenis_usaha = 'Belum ditentukan';
+        $ks->bentuk_kerja_sama = 'Revenue Sharing';
+        $ks->tanggal_pengajuan = $validated['tanggal_pengajuan'] ?? now()->toDateString();
+        $ks->tanggal_mulai = null;
+        $ks->tanggal_berakhir = null;
+        $ks->pic_commercial = $validated['pic_commercial'];
+        $ks->jabatan_pic_commercial = $validated['jabatan_pic_commercial'] ?? null;
+        $ks->catatan = $validated['catatan'] ?? null;
+        $ks->status = 'Draft';
+        $ks->save();
     });
 
-    return redirect()
-        ->route('kerja-sama')
-        ->with('success', 'Data kerja sama berhasil disimpan.');
+    return redirect()->route('kerja-sama')->with('success', 'Kerja Sama Induk berhasil dibuat.');
 }
 
     /**
@@ -164,41 +144,22 @@ public function store(Request $request)
      */
     public function update(Request $request, $id)
     {
-        $kerjaSama = KerjaSama::findOrFail($id);
-
+        $ks = KerjaSama::findOrFail($id);
         $validated = $request->validate([
-    'mitra_usaha' => ['required', 'string', 'max:255'],
-    'brand' => ['nullable', 'string', 'max:255'],
-    'jenis_usaha' => [
-        'required',
-        'in:F&B,Retail,Service,Lounge,Duty Free,UMKM',
-    ],
-    'tanggal_pengajuan' => ['required', 'date'],
-    'tanggal_mulai' => ['nullable', 'date'],
-    'tanggal_berakhir' => [
-        'nullable',
-        'date',
-        'after_or_equal:tanggal_mulai',
-    ],
-    'pic_commercial' => ['required', 'string', 'max:255'],
-    'jabatan_pic_commercial' => ['nullable', 'string', 'max:255'],
-    'catatan' => ['nullable', 'string'],
-]);
+            'mitra_usaha' => ['required', 'string', 'max:255'],
+            'tanggal_pengajuan' => ['nullable', 'date', 'before_or_equal:today'],
+            'pic_commercial' => ['required', 'string', 'max:255'],
+            'jabatan_pic_commercial' => ['nullable', 'string', 'max:255'],
+            'catatan' => ['nullable', 'string'],
+        ]);
+        $ks->mitra_usaha = $validated['mitra_usaha'];
+        $ks->tanggal_pengajuan = $validated['tanggal_pengajuan'] ?? $ks->tanggal_pengajuan;
+        $ks->pic_commercial = $validated['pic_commercial'];
+        $ks->jabatan_pic_commercial = $validated['jabatan_pic_commercial'] ?? null;
+        $ks->catatan = $validated['catatan'] ?? null;
+        $ks->save();
 
-        // Status dan path BA tidak boleh diubah dari form edit.
-        unset(
-            $validated['status'],
-            $validated['berita_acara_path']
-        );
-
-        // Bentuk kerja sama ditetapkan otomatis.
-        $validated['bentuk_kerja_sama'] = 'Revenue Sharing';
-
-        $kerjaSama->update($validated);
-
-        return redirect()
-            ->route('kerja-sama')
-            ->with('success', 'Data kerja sama berhasil diperbarui.');
+        return redirect()->route('kerja-sama')->with('success', 'Data Kerja Sama Induk berhasil diperbarui.');
     }
 
     /**
@@ -529,55 +490,33 @@ public function store(Request $request)
      */
     public function destroy($id)
     {
-        $kerjaSama = KerjaSama::with('tenant')->findOrFail($id);
+        $ks = KerjaSama::with(['brands.tenants', 'tenants'])->findOrFail($id);
 
-        DB::transaction(function () use ($kerjaSama) {
-            $tenant = $kerjaSama->tenant;
+        $hasFinalBa = $ks->berita_acara_final_path
+            || $ks->tenants->contains(fn ($t) => !empty($t->berita_acara_final_path));
+        $hasContract = DB::table('kontraks')->where('kerja_sama_id', $ks->id)->exists();
+        $hasActivation = DB::table('aktivasis')->where('kerja_sama_id', $ks->id)->exists();
 
-            if (!$tenant) {
-                $tenant = Tenant::where(
-                    'kerja_sama_id',
-                    $kerjaSama->id
-                )->first();
-            }
+        if ($hasFinalBa || $hasContract || $hasActivation) {
+            return back()->with('error', 'Kerja Sama tidak dapat dihapus karena sudah memiliki Berita Acara final, kontrak, atau riwayat aktivasi. Gunakan mekanisme pengakhiran/penonaktifan.');
+        }
 
-            if ($tenant) {
-                Lokasi::where('tenant_id', $tenant->id)
-                    ->update([
-                        'tenant_id' => null,
-                        'status' => 'Kosong',
-                    ]);
+        $tenantFilePaths = $ks->tenants->flatMap(fn ($tenant) => [$tenant->berita_acara_path, $tenant->berita_acara_final_path])->filter()->values();
 
+        DB::transaction(function () use ($ks) {
+            foreach ($ks->tenants as $tenant) {
+                Lokasi::where('tenant_id', $tenant->id)->update(['tenant_id' => null, 'status' => 'Kosong']);
                 $tenant->delete();
             }
-
-            $kerjaSama->delete();
+            $ks->brands()->delete();
+            $ks->delete();
         });
 
-        if (
-            $kerjaSama->berita_acara_path &&
-            Storage::disk('local')->exists(
-                $kerjaSama->berita_acara_path
-            )
-        ) {
-            Storage::disk('local')->delete(
-                $kerjaSama->berita_acara_path
-            );
+        foreach (collect([$ks->berita_acara_path, $ks->berita_acara_final_path])->merge($tenantFilePaths) as $path) {
+            if ($path && Storage::disk('local')->exists($path)) Storage::disk('local')->delete($path);
         }
 
-        if (
-            $kerjaSama->berita_acara_final_path &&
-            Storage::disk('local')->exists(
-                $kerjaSama->berita_acara_final_path
-            )
-        ) {
-            Storage::disk('local')->delete(
-                $kerjaSama->berita_acara_final_path
-            );
-        }
-
-        return redirect()
-            ->route('kerja-sama')
-            ->with('success', 'Data kerja sama berhasil dihapus.');
+        return redirect()->route('kerja-sama')->with('success', 'Kerja Sama Induk beserta Brand dan Tenant yang belum memiliki dokumen final berhasil dihapus.');
     }
+
 }

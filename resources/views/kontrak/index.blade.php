@@ -1213,472 +1213,603 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 
     {{-- =========================================================
-         TABEL GABUNGAN KONTRAK DAN KANDIDAT
-    ========================================================== --}}
-    
+     TABEL GABUNGAN KONTRAK DAN KANDIDAT
+========================================================== --}}
+
 @php
-    $daftarKandidat = collect($kandidatKontrak ?? []);
+    use Illuminate\Support\Facades\Storage;
+    use Carbon\Carbon;
 
-    $daftarKontrak = collect($kontraks ?? [])
-        ->sortBy(function ($kontrak) {
+    /*
+    |--------------------------------------------------------------------------
+    | MENYIAPKAN DATA TABEL
+    |--------------------------------------------------------------------------
+    | Setiap tenant ditampilkan sebagai satu baris.
+    | Nomor Kerja Sama dan Mitra akan digabung menggunakan rowspan.
+    */
 
-            $adaPdfFinal = filled($kontrak->final_pdf_path)
-                && \Illuminate\Support\Facades\Storage::disk('local')
-                    ->exists($kontrak->final_pdf_path);
+    $barisTabel = collect();
 
-            $tanggalAkhir = $kontrak->kerjaSama?->tanggal_berakhir;
+    // Kandidat tenant yang belum memiliki kontrak.
+    foreach (collect($kandidatKontrak ?? []) as $kandidat) {
+        $kerjaSama = $kandidat->kerjaSama;
 
-            $isExpired = $tanggalAkhir
-                ? \Carbon\Carbon::parse($tanggalAkhir)
-                    ->startOfDay()
-                    ->lt(now()->startOfDay())
-                : false;
+        $barisTabel->push([
+            'tipe' => 'kandidat',
+            'tenant' => $kandidat,
+            'kontrak' => null,
+            'kerja_sama' => $kerjaSama,
+            'kerja_sama_id' => $kandidat->kerja_sama_id,
+            'mitra' => $kandidat->mitra_usaha
+                ?? $kerjaSama?->mitra_usaha
+                ?? '-',
+            'urutan_tenant' => $kandidat->id,
+        ]);
+    }
 
-            if (!$adaPdfFinal) {
-                return 1; // Draft
-            }
+    // Kontrak yang sudah dibuat.
+    foreach (collect($kontraks ?? []) as $kontrak) {
+        $tenant = $kontrak->tenant;
+        $kerjaSama = $kontrak->kerjaSama;
 
-            if ($isExpired) {
-                return 3; // Nonaktif
-            }
+        $barisTabel->push([
+            'tipe' => 'kontrak',
+            'tenant' => $tenant,
+            'kontrak' => $kontrak,
+            'kerja_sama' => $kerjaSama,
+            'kerja_sama_id' => $kontrak->kerja_sama_id,
+            'mitra' => $tenant?->mitra_usaha
+                ?? $kerjaSama?->mitra_usaha
+                ?? '-',
+            'urutan_tenant' => $tenant?->id ?? $kontrak->id,
+        ]);
+    }
 
-            return 2; // Aktif
-        })
-        ->values();
+    // Pengelompokan berdasarkan Kerja Sama dan Mitra.
+    $kelompokTabel = $barisTabel
+        ->sortBy([
+            ['kerja_sama_id', 'asc'],
+            ['urutan_tenant', 'asc'],
+        ])
+        ->groupBy(function ($baris) {
+            return ($baris['kerja_sama_id'] ?? 'tanpa-kerja-sama')
+                . '|'
+                . mb_strtolower(trim($baris['mitra']));
+        });
 
     $nomorBaris = 0;
 @endphp
 
 
-    <div class="overflow-hidden rounded-2xl border border-[#E2EBE9] bg-white">
-        <div class="overflow-x-auto">
-            <table class="w-full min-w-[1500px]">
+<div class="overflow-hidden rounded-2xl border border-[#E2EBE9] bg-white">
 
-                <thead class="bg-[#F3F6F5]">
+    <div class="overflow-x-auto">
+
+        <table class="w-full min-w-[1600px] border-collapse">
+
+            {{-- HEADER TABEL --}}
+            <thead class="bg-[#F3F6F5]">
+
+                <tr>
+                    @foreach ([
+                        'No.',
+                        'Nomor Kontrak',
+                        'Nomor Kerja Sama',
+                        'Mitra',
+                        'Brand dan Tenant',
+                        'Status',
+                        'Aksi',
+                        'Keterangan',
+                        'Konfirmasi Perpanjangan',
+                        'Pengakhiran Kontrak',
+                    ] as $judul)
+
+                        <th class="whitespace-nowrap border-b border-[#E2EBE9] px-4 py-4 text-left text-xs font-bold uppercase tracking-wide text-[#7A9290]">
+                            {{ $judul }}
+                        </th>
+
+                    @endforeach
+                </tr>
+
+            </thead>
+
+
+            <tbody class="divide-y divide-[#EEF2F1]">
+
+                {{-- EMPTY STATE --}}
+                @if ($kelompokTabel->isEmpty())
+
                     <tr>
-                        @foreach ([
-                            'No.',
-                            'Nomor Kontrak',
-                            'Nomor Kerja Sama',
-                            'Tenant',
-                            'Lokasi',
-                            'Durasi',
-                            'Status',
-                            'Konfirmasi Perpanjangan',
-                            'Note',
-                            'Aksi',
-                        ] as $judul)
-                            <th class="px-4 py-4 text-left text-xs font-bold uppercase tracking-wide text-[#7A9290]">
-                                {{ $judul }}
-                            </th>
-                        @endforeach
+                        <td colspan="10" class="px-5 py-16 text-center">
+
+                            <div class="mx-auto max-w-md">
+
+                                <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F3F6F5]">
+                                    <span class="text-xl text-[#8BA5A2]">📄</span>
+                                </div>
+
+                                <p class="mt-4 text-sm font-semibold text-[#527D82]">
+                                    Belum ada data kontrak
+                                </p>
+
+                                <p class="mt-1 text-xs leading-5 text-[#8BA5A2]">
+                                    Data akan muncul setelah kerja sama memenuhi
+                                    syarat kontrak atau kontrak berhasil dibuat.
+                                </p>
+
+                            </div>
+
+                        </td>
                     </tr>
-                </thead>
 
-                <tbody class="divide-y divide-[#EEF2F1]">
+                @else
 
-                    {{-- =================================================
-                         KANDIDAT YANG BELUM MEMILIKI KONTRAK
-                    ================================================== --}}
-                    @foreach ($daftarKandidat as $kandidat)
+                    {{-- LOOP KELOMPOK KERJA SAMA DAN MITRA --}}
+                    @foreach ($kelompokTabel as $kelompok)
+
                         @php
-                            $nomorBaris++;
+                            $jumlahBarisKelompok = $kelompok->count();
 
-                            $tenantKandidat = $kandidat->tenant;
-                            $lokasiKandidat = $kandidat->lokasi;
-
-                            $tanggalMulai = $kandidat->tanggal_mulai;
-                            $tanggalBerakhir = $kandidat->tanggal_berakhir;
+                            $barisPertama = true;
                         @endphp
 
-                        <tr class="transition hover:bg-[#FAFCFB]">
 
-                            <td class="px-4 py-4 text-sm text-[#7A9290]">
-                                {{ $nomorBaris }}
-                            </td>
+                        {{-- LOOP SETIAP TENANT --}}
+                        @foreach ($kelompok as $baris)
 
-                            <td class="px-4 py-4 text-sm text-[#9AA6A4]">
-                                -
-                                <p class="mt-1 text-xs italic">
-                                    Belum dibuat
-                                </p>
-                            </td>
+                            @php
+                                $nomorBaris++;
 
-                            <td class="px-4 py-4 text-sm font-semibold text-[#365F65]">
-                                {{ $kandidat->nomor_kerja_sama ?? '-' }}
-                            </td>
+                                $tenant = $baris['tenant'];
+                                $kontrak = $baris['kontrak'];
+                                $kerjaSama = $baris['kerja_sama'];
 
-                            <td class="px-4 py-4">
-                                <p class="text-sm font-semibold text-[#365F65]">
-                                    {{ $tenantKandidat?->mitra_usaha ?? $kandidat->mitra_usaha ?? '-' }}
-                                </p>
+                                $lokasi = $tenant?->lokasi;
 
-                                <p class="mt-1 text-sm text-[#527D82]">
-                                    {{ $tenantKandidat?->nama_tenant ?? $kandidat->brand ?? '-' }}
-                                </p>
-                            </td>
+                                $tanggalAwal = $tenant?->tanggal_mulai
+                                    ?? $kerjaSama?->tanggal_mulai;
 
-                            <td class="px-4 py-4">
-                                <p class="text-sm font-semibold text-[#365F65]">
-                                    {{ $lokasiKandidat?->kode_ruang ?? '-' }}
-                                </p>
+                                $tanggalAkhir = $tenant?->tanggal_berakhir
+                                    ?? $kerjaSama?->tanggal_berakhir;
 
-                                <p class="mt-1 text-xs text-[#7A9290]">
-                                    {{ $lokasiKandidat?->lokasi ?? '-' }}
-                                </p>
+                                $brand = $tenant?->brand;
 
-                                @if ($lokasiKandidat)
-                                    <p class="mt-1 text-xs text-[#8BA5A2]">
-                                        Terminal {{ $lokasiKandidat->terminal ?? '-' }}
-                                        - Lantai {{ $lokasiKandidat->lantai ?? '-' }}
-                                    </p>
-                                @endif
-                            </td>
+                                /*
+                                |--------------------------------------------------------------------------
+                                | DATA KANDIDAT
+                                |--------------------------------------------------------------------------
+                                */
 
-                            <td class="px-4 py-4 text-sm text-[#527D82]">
-                                @if ($tanggalMulai && $tanggalBerakhir)
-                                    {{ \Carbon\Carbon::parse($tanggalMulai)->format('d M Y') }}
-                                    -
-                                    {{ \Carbon\Carbon::parse($tanggalBerakhir)->format('d M Y') }}
+                                $isKandidat = $baris['tipe'] === 'kandidat';
 
-                                    <p class="mt-1 text-xs text-[#8BA5A2]">
-                                        ({{ \Carbon\Carbon::parse($tanggalMulai)
-                                            ->diffInMonths(\Carbon\Carbon::parse($tanggalBerakhir)) }} bulan)
-                                    </p>
-                                @else
-                                    -
-                                @endif
-                            </td>
+                                /*
+                                |--------------------------------------------------------------------------
+                                | STATUS DAN KONDISI KONTRAK
+                                |--------------------------------------------------------------------------
+                                */
 
-                            {{-- STATUS KANDIDAT --}}
-                            <td class="px-4 py-4">
-                                <span class="inline-flex rounded-lg bg-[#F3F6F5] px-3 py-1.5 text-xs font-semibold text-[#527D82]">
-                                    Belum Dibuat
-                                </span>
-                            </td>
+                                $adaPdfFinal = $kontrak
+                                    && filled($kontrak->final_pdf_path)
+                                    && Storage::disk('local')->exists(
+                                        $kontrak->final_pdf_path
+                                    );
 
-                            {{-- KONFIRMASI PERPANJANGAN KANDIDAT --}}
-                            <td class="px-4 py-4 text-sm text-[#8BA5A2]">
-                                -
-                            </td>
+                                $isExpired = $tanggalAkhir
+                                    ? Carbon::parse($tanggalAkhir)
+                                        ->startOfDay()
+                                        ->lt(now()->startOfDay())
+                                    : false;
 
-                            {{-- NOTE KANDIDAT --}}
-                            <td class="px-4 py-4 text-sm text-[#527D82]">
-                                Kerja sama sudah memenuhi syarat untuk dibuatkan kontrak.
+                                $sisaHari = $tanggalAkhir
+                                    ? (int) now()->startOfDay()->diffInDays(
+                                        Carbon::parse($tanggalAkhir)->startOfDay(),
+                                        false
+                                    )
+                                    : null;
 
-                                <p class="mt-1 text-xs text-[#8BA5A2]">
-                                    Aktivasi: {{ $kandidat->aktivasi?->nomor_pengajuan ?? '-' }}
-                                </p>
-                            </td>
+                                $akanHabis = $sisaHari !== null
+                                    && $sisaHari >= 0
+                                    && $sisaHari <= 30;
 
-                            {{-- AKSI KANDIDAT --}}
-                            <td class="px-4 py-4">
-                                <form
-                                    method="POST"
-                                    action="{{ route('kontrak.store', $kandidat->id) }}"
-                                    onsubmit="return confirm('Buat kontrak untuk kerja sama ini?')"
-                                >
-                                    @csrf
+                                $statusKontrak = $isKandidat
+                                    ? 'Belum Dibuat'
+                                    : (
+                                        $kontrak->tanggal_pengakhiran
+                                            ? 'Nonaktif'
+                                            : (
+                                                !$adaPdfFinal
+                                                    ? 'Draft'
+                                                    : ($isExpired ? 'Nonaktif' : 'Aktif')
+                                            )
+                                    );
 
-                                    <button
-                                        type="submit"
-                                        class="whitespace-nowrap rounded-lg bg-[#087F73] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#06685F]"
+                                /*
+                                |--------------------------------------------------------------------------
+                                | KONFIRMASI PERPANJANGAN
+                                |--------------------------------------------------------------------------
+                                */
+
+                                $batasKonfirmasi = $tanggalAkhir
+                                    ? Carbon::parse($tanggalAkhir)
+                                        ->subMonthNoOverflow()
+                                        ->startOfDay()
+                                    : null;
+
+                                $bolehKonfirmasi = !$isKandidat
+                                    && $adaPdfFinal
+                                    && $statusKontrak === 'Aktif'
+                                    && $batasKonfirmasi
+                                    && now()->startOfDay()->greaterThanOrEqualTo(
+                                        $batasKonfirmasi
+                                    );
+                            @endphp
+
+
+                            <tr class="transition hover:bg-[#FAFCFB]">
+
+                                {{-- NOMOR BARIS --}}
+                                <td class="whitespace-nowrap px-4 py-4 text-sm text-[#7A9290]">
+                                    {{ $nomorBaris }}
+                                </td>
+
+
+                                {{-- NOMOR KONTRAK --}}
+                                <td class="px-4 py-4">
+
+                                    @if ($isKandidat)
+
+                                        <span class="text-sm text-[#9AA6A4]">
+                                            -
+                                        </span>
+
+                                        <p class="mt-1 text-xs italic text-[#9AA6A4]">
+                                            Belum dibuat
+                                        </p>
+
+                                    @else
+
+                                        <p class="whitespace-nowrap text-sm font-semibold text-[#365F65]">
+                                            {{ $kontrak->nomor_kontrak ?? '-' }}
+                                        </p>
+
+                                    @endif
+
+                                </td>
+
+
+                                {{-- NOMOR KERJA SAMA: ROWSPAN --}}
+                                @if ($barisPertama)
+
+                                    <td
+                                        rowspan="{{ $jumlahBarisKelompok }}"
+                                        class="border-l border-r border-[#EEF2F1] px-4 py-4 align-middle"
                                     >
-                                        Buat Kontrak
-                                    </button>
-                                </form>
-                            </td>
 
-                        </tr>
-                    @endforeach
-                                        {{-- =================================================
-                         KONTRAK YANG SUDAH DIBUAT
-                    ================================================== --}}
-                    @foreach ($daftarKontrak as $kontrak)
-                        @php
-                            $nomorBaris++;
+                                        <p class="whitespace-nowrap text-sm font-semibold text-[#365F65]">
+                                            {{ $kerjaSama?->nomor_kerja_sama ?? '-' }}
+                                        </p>
 
-                            $kerjaSama = $kontrak->kerjaSama;
-                            $tenant = $kontrak->tenant;
-                            $lokasi = $kontrak->lokasi;
-
-                            $tanggalAwal = $kerjaSama?->tanggal_mulai;
-                            $tanggalAkhir = $kerjaSama?->tanggal_berakhir;
-
-                            $isExpired = $tanggalAkhir
-                                ? \Carbon\Carbon::parse($tanggalAkhir)
-                                    ->startOfDay()
-                                    ->lt(now()->startOfDay())
-                                : false;
-
-                            $akanHabis = $tanggalAkhir
-                            ? (
-                                !$isExpired &&
-                                now()->startOfDay()->diffInDays(
-                                    \Carbon\Carbon::parse($tanggalAkhir)->startOfDay()
-                                ) <= 30
-                            )
-                            : false;
-
-                            /*
-                             * Status ditentukan berdasarkan keberadaan PDF final
-                             * dan tanggal berakhir kerja sama.
-                             */
-                            $adaPdfFinal = filled($kontrak->final_pdf_path)
-                                && \Illuminate\Support\Facades\Storage::disk('local')
-                                    ->exists($kontrak->final_pdf_path);
-
-                            $statusKontrak = !$adaPdfFinal
-                                ? 'Draft'
-                                : ($isExpired ? 'Nonaktif' : 'Aktif');
-
-                            $batasKonfirmasi = $tanggalAkhir
-                                ? \Carbon\Carbon::parse($tanggalAkhir)
-                                    ->subMonthNoOverflow()
-                                    ->startOfDay()
-                                : null;
-
-                            $bolehKonfirmasi = $adaPdfFinal
-                                && $tanggalAkhir
-                                && !$isExpired
-                                && now()->startOfDay()->greaterThanOrEqualTo($batasKonfirmasi);
-                                                    @endphp
-
-                        
-<tr class="{{ $statusKontrak === 'Nonaktif'
-    ? 'bg-[#EEF1F0] opacity-65'
-    : 'bg-white'
-}} transition">
+                                    </td>
 
 
-                            <td class="px-4 py-4 text-sm text-[#7A9290]">
-                                {{ $nomorBaris }}
-                            </td>
+                                    {{-- MITRA: ROWSPAN --}}
+                                    <td
+                                        rowspan="{{ $jumlahBarisKelompok }}"
+                                        class="border-r border-[#EEF2F1] px-4 py-4 align-middle"
+                                    >
 
-                            <td class="px-4 py-4">
-                                <p class="text-sm font-semibold text-[#365F65]">
-                                    {{ $kontrak->nomor_kontrak ?? '-' }}
-                                </p>
-                            </td>
+                                        <p class="min-w-[140px] text-sm font-semibold text-[#365F65]">
+                                            {{ $baris['mitra'] }}
+                                        </p>
 
-                            <td class="px-4 py-4 text-sm font-semibold text-[#365F65]">
-                                {{ $kerjaSama?->nomor_kerja_sama ?? '-' }}
-                            </td>
+                                    </td>
 
-                            <td class="px-4 py-4">
-                                <p class="text-sm font-semibold text-[#365F65]">
-                                    {{ $tenant?->mitra_usaha ?? $kerjaSama?->mitra_usaha ?? '-' }}
-                                </p>
+                                @endif
 
-                                <p class="mt-1 text-sm text-[#527D82]">
-                                    {{ $tenant?->nama_tenant ?? $kerjaSama?->brand ?? '-' }}
-                                </p>
 
-                                @if ($tenant?->nama_pic)
-                                    <p class="mt-1 text-xs text-[#8BA5A2]">
-                                        PIC: {{ $tenant->nama_pic }}
+                                {{-- BRAND DAN TENANT --}}
+                                <td class="px-4 py-4">
+
+                                    <p class="text-sm font-semibold text-[#365F65]">
+                                        {{ $brand?->nama_brand ?? '-' }}
                                     </p>
-                                @endif
-                            </td>
 
-                            <td class="px-4 py-4">
-                                <p class="text-sm font-semibold text-[#365F65]">
-                                    {{ $lokasi?->kode_ruang ?? '-' }}
-                                </p>
-
-                                <p class="mt-1 text-xs text-[#7A9290]">
-                                    {{ $lokasi?->lokasi ?? '-' }}
-                                </p>
-
-                                @if ($lokasi)
-                                    <p class="mt-1 text-xs text-[#8BA5A2]">
-                                        Terminal {{ $lokasi->terminal ?? '-' }}
-                                        - Lantai {{ $lokasi->lantai ?? '-' }}
+                                    <p class="mt-1 text-xs text-[#7A9290]">
+                                        Tenant:
+                                        <span class="font-medium text-[#527D82]">
+                                            {{ $tenant?->nama_tenant ?? '-' }}
+                                        </span>
                                     </p>
-                                @endif
-                            </td>
 
-                            {{-- DURASI --}}
-                            <td class="px-4 py-4 text-sm text-[#527D82]">
-                                @if ($tanggalAwal && $tanggalAkhir)
-                                    {{ \Carbon\Carbon::parse($tanggalAwal)->format('d M Y') }}
-                                    -
-                                    {{ \Carbon\Carbon::parse($tanggalAkhir)->format('d M Y') }}
-
-                                    <p class="mt-1 text-xs text-[#8BA5A2]">
-                                        ({{ \Carbon\Carbon::parse($tanggalAwal)
-                                            ->diffInMonths(\Carbon\Carbon::parse($tanggalAkhir)) }} bulan)
-                                    </p>
-                                @else
-                                    -
-                                @endif
-                            </td>
-
-                            {{-- STATUS KONTRAK --}}
-                            <td class="px-4 py-4">
-                                @if ($statusKontrak === 'Aktif')
-                                    <span class="inline-flex rounded-lg bg-[#D1FAE5] px-3 py-1.5 text-xs font-semibold text-[#047857]">
-                                        Aktif
-                                    </span>
-                                @elseif ($statusKontrak === 'Nonaktif')
-                                    <span class="inline-flex rounded-lg bg-[#F3F6F5] px-3 py-1.5 text-xs font-semibold text-[#64748B]">
-                                        Nonaktif
-                                    </span>
-                                @else
-                                    <span class="inline-flex rounded-lg bg-[#FFF0D9] px-3 py-1.5 text-xs font-semibold text-[#A16207]">
-                                        Draft
-                                    </span>
-                                @endif
-                            </td>
-
-                            {{-- KONFIRMASI PERPANJANGAN --}}
-                            <td class="px-4 py-4">
-                                @if (!$adaPdfFinal)
-                                    <span class="text-xs text-[#8BA5A2]">
-                                        -
-                                    </span>
-
-                                @elseif ($kontrak->status_perpanjangan === 'Ingin Memperpanjang')
-                                    <span class="inline-flex rounded-lg bg-[#D1FAE5] px-3 py-1.5 text-xs font-semibold text-[#047857]">
-                                        Ingin Memperpanjang
-                                    </span>
-
-                                    @if ($kontrak->tanggal_konfirmasi)
-                                        <p class="mt-1 text-xs text-[#8BA5A2]">
-                                            {{ $kontrak->tanggal_konfirmasi->format('d M Y') }}
+                                    @if ($tenant?->nama_pic)
+                                        <p class="mt-1 text-xs text-[#9AA6A4]">
+                                            PIC: {{ $tenant->nama_pic }}
                                         </p>
                                     @endif
 
-                                @elseif ($kontrak->status_perpanjangan === 'Tidak Memperpanjang')
-                                    <span class="inline-flex rounded-lg bg-[#FEE2E2] px-3 py-1.5 text-xs font-semibold text-[#B91C1C]">
-                                        Tidak Memperpanjang
-                                    </span>
+                                </td>
 
-                                    @if ($kontrak->tanggal_konfirmasi)
-                                        <p class="mt-1 text-xs text-[#8BA5A2]">
-                                            {{ $kontrak->tanggal_konfirmasi->format('d M Y') }}
-                                        </p>
+
+                                {{-- STATUS --}}
+                                <td class="px-4 py-4">
+
+                                    @if ($statusKontrak === 'Belum Dibuat')
+
+                                        <span class="inline-flex whitespace-nowrap rounded-lg bg-[#F3F6F5] px-3 py-1.5 text-xs font-semibold text-[#527D82]">
+                                            Belum Dibuat
+                                        </span>
+
+                                    @elseif ($statusKontrak === 'Aktif')
+
+                                        <span class="inline-flex whitespace-nowrap rounded-lg bg-[#D1FAE5] px-3 py-1.5 text-xs font-semibold text-[#047857]">
+                                            Aktif
+                                        </span>
+
+                                    @elseif ($statusKontrak === 'Draft')
+
+                                        <span class="inline-flex whitespace-nowrap rounded-lg bg-[#FFF0D9] px-3 py-1.5 text-xs font-semibold text-[#A16207]">
+                                            Draft
+                                        </span>
+
+                                    @else
+
+                                        <span class="inline-flex whitespace-nowrap rounded-lg bg-[#FEE2E2] px-3 py-1.5 text-xs font-semibold text-[#B91C1C]">
+                                            Nonaktif
+                                        </span>
+
                                     @endif
 
-                                @elseif ($bolehKonfirmasi)
-                                    <button
-                                        type="button"
-                                        onclick="bukaModalPerpanjangan(
-                                            {{ $kontrak->id }},
-                                            @js($kontrak->nomor_kontrak)
-                                        )"
-                                        class="whitespace-nowrap rounded-lg bg-[#365F65] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#294F55]"
-                                    >
-                                        Konfirmasi
-                                    </button>
-
-                                @else
-                                    <span class="text-xs text-[#8BA5A2]">
-                                        Belum waktunya
-                                    </span>
-
-                                    <p class="mt-1 text-xs text-[#8BA5A2]">
-                                        Aktif mulai
-                                        {{ $batasKonfirmasi?->format('d M Y') ?? '-' }}
-                                    </p>
-                                @endif
-                            </td>
-
-                            
-{{-- NOTE --}}
-<td class="px-4 py-4 text-sm text-[#527D82]">
-
-    @if ($statusKontrak === 'Nonaktif')
-
-        Masa kontrak telah berakhir.
-
-    @elseif ($statusKontrak === 'Aktif' && $akanHabis)
-
-        <span class="font-semibold text-[#A47720]">
-            Kontrak akan habis.
-        </span>
-
-    @elseif ($statusKontrak === 'Aktif')
-
-        PDF final telah diunggah dan kontrak masih berlaku.
-
-    @else
-
-        Dokumen kontrak belum memiliki PDF final.
-
-    @endif
-
-</td>
+                                </td>
 
 
-                            
-{{-- AKSI --}}
-<td class="px-4 py-4">
+                                {{-- AKSI --}}
+                                <td class="px-4 py-4">
 
-    {{-- KONTRAK SUDAH MEMILIKI PDF FINAL --}}
-    @if ($adaPdfFinal)
+                                    @if ($isKandidat)
 
-        <a
-            href="{{ route('kontrak.finalPdf', $kontrak->id) }}"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-[#DCE6E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#365F65] transition hover:bg-[#F3F6F5]"
-        >
-            Detail
-        </a>
+                                        <form
+                                            method="POST"
+                                            action="{{ route('kontrak.store-tenant', $tenant->id) }}"
+                                            onsubmit="return confirm('Buat kontrak untuk tenant ini?')"
+                                        >
+                                            @csrf
 
-    {{-- PROGRES TERAKHIR ADALAH UPLOAD DOKUMEN FINAL --}}
-    @elseif ($kontrak->progress_tahap === 'upload_final')
+                                            <button
+                                                type="submit"
+                                                class="inline-flex whitespace-nowrap rounded-lg bg-[#087F73] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#06685F]"
+                                            >
+                                                Buat Kontrak
+                                            </button>
 
-        <a
-            href="{{ route('kontrak.uploadFinal', $kontrak->id) }}"
-            class="inline-flex items-center justify-center whitespace-nowrap rounded-lg bg-[#365F65] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#294F55]"
-        >
-            Lanjutkan
-        </a>
+                                        </form>
 
-    {{-- DEFAULT: KEMBALI KE ISI DOKUMEN KONTRAK --}}
-    @else
+                                    @elseif ($adaPdfFinal)
 
-        <a
-            href="{{ route('kontrak.acc', $kontrak->id) }}"
-            class="inline-flex items-center justify-center whitespace-nowrap rounded-lg bg-[#365F65] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#294F55]"
-        >
-            Lanjutkan
-        </a>
+                                        <a
+                                            href="{{ route('kontrak.finalPdf', $kontrak->id) }}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="inline-flex whitespace-nowrap rounded-lg bg-[#365F65] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#294F55]"
+                                        >
+                                            Lihat Kontrak
+                                        </a>
 
-    @endif
+                                    @elseif ($kontrak->progress_tahap === 'upload_final')
 
-</td>
+                                        <a
+                                            href="{{ route('kontrak.uploadFinal', $kontrak->id) }}"
+                                            class="inline-flex whitespace-nowrap rounded-lg border border-[#087F73] bg-white px-3 py-2.5 text-xs font-semibold text-[#087F73] transition hover:bg-[#E5F5EF]"
+                                        >
+                                            Lanjutkan
+                                        </a>
 
-                        </tr>
+                                    @else
+
+                                        <a
+                                            href="{{ route('kontrak.acc', $kontrak->id) }}"
+                                            class="inline-flex whitespace-nowrap rounded-lg border border-[#087F73] bg-white px-3 py-2.5 text-xs font-semibold text-[#087F73] transition hover:bg-[#E5F5EF]"
+                                        >
+                                            Lanjutkan
+                                        </a>
+
+                                    @endif
+
+                                </td>
+
+
+                                {{-- KETERANGAN --}}
+                                <td class="min-w-[220px] px-4 py-4 text-sm">
+
+                                    @if ($isKandidat)
+
+                                        <p class="text-xs leading-relaxed text-[#527D82]">
+                                            Kerja sama sudah memenuhi syarat
+                                            untuk dibuatkan kontrak.
+                                        </p>
+
+                                        <p class="mt-1 text-xs text-[#8BA5A2]">
+                                            Aktivasi:
+                                            {{ $kerjaSama?->aktivasi?->nomor_pengajuan ?? '-' }}
+                                        </p>
+
+                                    @elseif ($kontrak->tanggal_pengakhiran)
+
+                                        <p class="text-xs font-semibold text-[#B91C1C]">
+                                            Kontrak telah diakhiri.
+                                        </p>
+
+                                        <p class="mt-1 text-xs text-[#8BA5A2]">
+                                            Tanggal:
+                                            {{ optional($kontrak->tanggal_pengakhiran)->format('d M Y') }}
+                                        </p>
+
+                                    @elseif ($statusKontrak === 'Nonaktif')
+
+                                        <p class="text-xs text-[#7A9290]">
+                                            Masa kontrak telah berakhir.
+                                        </p>
+
+                                    @elseif ($statusKontrak === 'Draft')
+
+                                        <p class="text-xs text-[#A16207]">
+                                            Dokumen kontrak belum memiliki PDF final.
+                                        </p>
+
+                                    @elseif ($akanHabis)
+
+                                        <p class="text-xs font-semibold text-[#A47720]">
+                                            Kontrak akan berakhir dalam 30 hari.
+                                        </p>
+
+                                        <p class="mt-1 text-xs text-[#8BA5A2]">
+                                            Berakhir:
+                                            {{ Carbon::parse($tanggalAkhir)->format('d M Y') }}
+                                        </p>
+
+                                    @else
+
+                                        <p class="text-xs text-[#527D82]">
+                                            Sisa sewa:
+                                            {{ $sisaHari !== null ? $sisaHari . ' hari' : '-' }}
+                                        </p>
+
+                                        <p class="mt-1 text-xs text-[#8BA5A2]">
+                                            PDF final tersedia dan kontrak masih berlaku.
+                                        </p>
+
+                                    @endif
+
+                                </td>
+
+
+                                {{-- KONFIRMASI PERPANJANGAN --}}
+                                <td class="px-4 py-4">
+
+                                    @if ($isKandidat || !$adaPdfFinal || $statusKontrak !== 'Aktif')
+
+                                        <span class="text-xs text-[#9AA6A4]">
+                                            -
+                                        </span>
+
+                                    @elseif ($kontrak->status_perpanjangan === 'Ingin Memperpanjang')
+
+                                        <span class="inline-flex whitespace-nowrap rounded-lg bg-[#D1FAE5] px-3 py-1.5 text-xs font-semibold text-[#047857]">
+                                            Ingin Memperpanjang
+                                        </span>
+
+                                        @if ($kontrak->tanggal_konfirmasi)
+                                            <p class="mt-1 text-xs text-[#8BA5A2]">
+                                                {{ $kontrak->tanggal_konfirmasi->format('d M Y') }}
+                                            </p>
+                                        @endif
+
+                                    @elseif ($kontrak->status_perpanjangan === 'Tidak Memperpanjang')
+
+                                        <span class="inline-flex whitespace-nowrap rounded-lg bg-[#FEE2E2] px-3 py-1.5 text-xs font-semibold text-[#B91C1C]">
+                                            Tidak Memperpanjang
+                                        </span>
+
+                                        @if ($kontrak->tanggal_konfirmasi)
+                                            <p class="mt-1 text-xs text-[#8BA5A2]">
+                                                {{ $kontrak->tanggal_konfirmasi->format('d M Y') }}
+                                            </p>
+                                        @endif
+
+                                    @elseif ($bolehKonfirmasi)
+
+                                        <button
+                                            type="button"
+                                            onclick="bukaModalPerpanjangan(
+                                                {{ $kontrak->id }},
+                                                @js($kontrak->nomor_kontrak)
+                                            )"
+                                            class="whitespace-nowrap rounded-lg border border-[#527D82] bg-white px-3 py-2.5 text-xs font-semibold text-[#365F65] transition hover:bg-[#F1F6F4]"
+                                        >
+                                            Konfirmasi
+                                        </button>
+
+                                    @else
+
+                                        <span class="text-xs text-[#8BA5A2]">
+                                            Belum waktunya
+                                        </span>
+
+                                        <p class="mt-1 text-xs text-[#8BA5A2]">
+                                            Mulai:
+                                            {{ $batasKonfirmasi?->format('d M Y') ?? '-' }}
+                                        </p>
+
+                                    @endif
+
+                                </td>
+
+
+                                {{-- PENGAKHIRAN KONTRAK --}}
+                                <td class="px-4 py-4">
+
+                                    @if ($isKandidat)
+
+                                        <span class="text-xs text-[#9AA6A4]">
+                                            -
+                                        </span>
+
+                                    @elseif ($kontrak->tanggal_pengakhiran)
+
+                                        <span class="inline-flex whitespace-nowrap rounded-lg bg-[#FEE2E2] px-3 py-1.5 text-xs font-semibold text-[#B91C1C]">
+                                            Telah Diakhiri
+                                        </span>
+
+                                        @if ($kontrak->dokumen_pengakhiran_path)
+
+                                            <a
+                                                href="{{ route('kontrak.dokumenPengakhiran', $kontrak->id) }}"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="mt-2 block whitespace-nowrap text-xs font-semibold text-[#365F65] underline"
+                                            >
+                                                Lihat Dokumen
+                                            </a>
+
+                                        @endif
+
+                                    @elseif ($statusKontrak === 'Aktif' && $adaPdfFinal)
+
+                                        <a
+                                            href="{{ route('kontrak.akhiri.form', $kontrak->id) }}"
+                                            class="inline-flex whitespace-nowrap rounded-lg border border-[#E5B8B8] bg-white px-3 py-2.5 text-xs font-semibold text-[#B91C1C] transition hover:bg-[#FFF1F1]"
+                                        >
+                                            Akhiri Kontrak
+                                        </a>
+
+                                    @else
+
+                                        <span class="text-xs text-[#9AA6A4]">
+                                            -
+                                        </span>
+
+                                    @endif
+
+                                </td>
+
+                            </tr>
+
+                            @php
+                                $barisPertama = false;
+                            @endphp
+
+                        @endforeach
+
                     @endforeach
-                                        {{-- EMPTY STATE --}}
-                    @if ($nomorBaris === 0)
-                        <tr>
-                            <td colspan="10" class="px-5 py-16 text-center">
-                                <div class="mx-auto max-w-md">
-                                    <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F3F6F5]">
-                                        <span class="text-xl text-[#8BA5A2]">📄</span>
-                                    </div>
 
-                                    <p class="mt-4 text-sm font-semibold text-[#527D82]">
-                                        Belum ada data kontrak
-                                    </p>
+                @endif
 
-                                    <p class="mt-1 text-xs leading-5 text-[#8BA5A2]">
-                                        Data akan muncul setelah kerja sama memenuhi
-                                        syarat kontrak atau kontrak berhasil dibuat.
-                                    </p>
-                                </div>
-                            </td>
-                        </tr>
-                    @endif
+            </tbody>
 
-                </tbody>
-            </table>
-        </div>
+        </table>
+
     </div>
+
+</div>
 
     {{-- =========================================================
          KETERANGAN

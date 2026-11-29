@@ -12,6 +12,7 @@ use App\Models\MasterPerusahaan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Hash;
 use Carbon\Carbon;
 use Barryvdh\DomPDF\Facade\Pdf;
 use PhpOffice\PhpWord\PhpWord;
@@ -37,15 +38,23 @@ class KontrakController extends Controller
     {
         $hariIni = $hariIni ?: now()->startOfDay();
 
+        // Kontrak yang diakhiri lebih awal harus tetap Nonaktif.
+        if ($kontrak->tanggal_pengakhiran) {
+            return 'Nonaktif';
+        }
+
+        // Belum memiliki PDF final berarti Draft.
         if (!$this->sudahUploadFinal($kontrak)) {
             return 'Draft';
         }
 
-        $tanggalAkhir = $kontrak->kerjaSama?->tanggal_berakhir;
+        // Prioritaskan tanggal berakhir milik tenant.
+        $tanggalAkhir = $kontrak->tenant?->tanggal_berakhir
+            ?? $kontrak->kerjaSama?->tanggal_berakhir;
 
         if (
-            $tanggalAkhir
-            && Carbon::parse($tanggalAkhir)->startOfDay()->lt($hariIni)
+            $tanggalAkhir &&
+            Carbon::parse($tanggalAkhir)->startOfDay()->lt($hariIni)
         ) {
             return 'Nonaktif';
         }
@@ -139,48 +148,46 @@ public function drilldown(Request $request)
 
         if ($value === 'Belum Dibuat') {
 
-            $kerjaSamaSudahAdaKontrak = Kontrak::pluck('kerja_sama_id');
+    $kandidatKontrak = Tenant::with([
+        'kerjaSama',
+        'brand',
+        'lokasi',
+        'kontraks.kerjaSama',
+        'kontraks.tenant',
+    ])
+        ->whereNotNull('berita_acara_final_path')
+        ->latest()
+        ->get()
+        ->filter(function ($tenant) {
 
-            $kandidatKontrak = KerjaSama::with([
-                'tenant',
-                'lokasi',
-                'aktivasi',
-            ])
-                ->whereNotNull('berita_acara_path')
-                ->latest()
-                ->get()
-                ->filter(function ($kerjaSama) use ($kerjaSamaSudahAdaKontrak) {
-                    return Storage::disk('local')->exists(
-                        $kerjaSama->berita_acara_path
-                    )
-                    && $kerjaSama->tenant !== null
-                    && $kerjaSama->lokasi !== null
-                    && !$kerjaSamaSudahAdaKontrak->contains($kerjaSama->id);
-                })
-                ->values();
+            // Tenant wajib memiliki lokasi.
+            if (!$tenant->lokasi) {
+                return false;
+            }
 
-        } else {
+            // Berita Acara final harus benar-benar tersedia.
+            if (
+                !$tenant->berita_acara_final_path ||
+                !Storage::disk('local')->exists(
+                    $tenant->berita_acara_final_path
+                )
+            ) {
+                return false;
+            }
 
-            abort_unless(
-                in_array($value, ['Draft', 'Aktif', 'Nonaktif'], true),
-                404
+            // Tenant tidak boleh memiliki kontrak yang masih aktif.
+            $memilikiKontrakAktif = $tenant->kontraks->contains(
+                function ($kontrak) {
+                    return !$kontrak->tanggal_pengakhiran
+                        && $this->tentukanStatusKontrak($kontrak) !== 'Nonaktif';
+                }
             );
 
-            $kontraks = Kontrak::with([
-                'kerjaSama',
-                'tenant',
-                'lokasi',
-            ])
-                ->latest()
-                ->get()
-                ->filter(function ($kontrak) use ($value, $hariIni) {
-                    return $this->tentukanStatusKontrak(
-                        $kontrak,
-                        $hariIni
-                    ) === $value;
-                })
-                ->values();
-        }
+            return !$memilikiKontrakAktif;
+        })
+        ->values();
+
+}
     }
 
     /*
@@ -249,551 +256,564 @@ public function drilldown(Request $request)
      * daftar kontrak, dan kandidat kontrak.
      */
     public function index(Request $request)
-    {
-        $hariIni = now()->startOfDay();
+{
+    $hariIni = now()->startOfDay();
 
-        /*
-        |--------------------------------------------------------------------------
-        | 1. DATA SELURUH KONTRAK DAN STATISTIK
-        |--------------------------------------------------------------------------
-        */
+    /*
+    |--------------------------------------------------------------------------
+    | 1. DATA SELURUH KONTRAK
+    |--------------------------------------------------------------------------
+    */
 
-        $semuaKontrak = Kontrak::with([
-    'kerjaSama',
-    'tenant',
-    'lokasi',
-])->get();
+    $semuaKontrak = Kontrak::with([
+        'kerjaSama',
+        'tenant.brand',
+        'tenant.lokasi',
+        'lokasi',
+    ])->get();
 
-// Sinkronisasi status kontrak berdasarkan PDF final
-// dan tanggal berakhir kerja sama.
-foreach ($semuaKontrak as $kontrak) {
-    $statusTerbaru = $this->tentukanStatusKontrak(
-        $kontrak,
-        $hariIni
-    );
+    // Sinkronisasi status kontrak.
+    foreach ($semuaKontrak as $kontrak) {
+        $statusTerbaru = $this->tentukanStatusKontrak(
+            $kontrak,
+            $hariIni
+        );
 
-    if ($kontrak->status !== $statusTerbaru) {
-    $statusLama = $kontrak->status;
-
-    $kontrak->status = $statusTerbaru;
-    $kontrak->save();
-
-    AuditLog::catat(
-        'Kontrak',
-        'Status kontrak diperbarui',
-        'Status kontrak ' . $kontrak->nomor_kontrak .
-            ' berubah dari ' . ($statusLama ?: '-') .
-            ' menjadi ' . $statusTerbaru . '.',
-        $kontrak,
-        'info'
-    );
-}
-}
-
-/*
-|--------------------------------------------------------------------------
-| 1. FILTER DASHBOARD KONTRAK
-|--------------------------------------------------------------------------
-*/
-
-// Filter berdasarkan periode, terminal, dan jenis usaha.
-$kontrakDashboard = $semuaKontrak->filter(function ($kontrak) use ($request) {
-
-    // Filter tahun pengajuan.
-    if ($request->filled('tahun')) {
-        if (
-            !$kontrak->tanggal_pengajuan ||
-            Carbon::parse($kontrak->tanggal_pengajuan)->format('Y') !== $request->tahun
-        ) {
-            return false;
+        if ($kontrak->status !== $statusTerbaru) {
+            $kontrak->status = $statusTerbaru;
+            $kontrak->save();
         }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | 2. FILTER DASHBOARD
+    |--------------------------------------------------------------------------
+    */
+
+    $kontrakDashboard = $semuaKontrak->filter(function ($kontrak) use ($request) {
+
+        if ($request->filled('tahun')) {
+            $tanggalPengajuan = $kontrak->tanggal_pengajuan;
+
+            if (
+                !$tanggalPengajuan ||
+                Carbon::parse($tanggalPengajuan)->format('Y') !== $request->tahun
+            ) {
+                return false;
+            }
+        }
+
+        if ($request->filled('terminal')) {
+            $terminal = $kontrak->tenant?->lokasi?->terminal
+                ?? $kontrak->lokasi?->terminal;
+
+            if ($terminal !== $request->terminal) {
+                return false;
+            }
+        }
+
+        if ($request->filled('jenis_usaha')) {
+            $jenisUsaha = $kontrak->tenant?->jenis_usaha
+                ?? $kontrak->tenant?->brand?->jenis_usaha
+                ?? $kontrak->kerjaSama?->jenis_usaha;
+
+            if ($jenisUsaha !== $request->jenis_usaha) {
+                return false;
+            }
+        }
+
+        return true;
+    })->values();
+
+    /*
+    |--------------------------------------------------------------------------
+    | 3. STATISTIK KONTRAK
+    |--------------------------------------------------------------------------
+    */
+
+    $totalKontrak = $kontrakDashboard->count();
+
+    $kontrakAktif = $kontrakDashboard
+        ->filter(fn ($kontrak) =>
+            $this->tentukanStatusKontrak($kontrak, $hariIni) === 'Aktif'
+        )
+        ->count();
+
+    $kontrakNonAktif = $kontrakDashboard
+        ->filter(fn ($kontrak) =>
+            $this->tentukanStatusKontrak($kontrak, $hariIni) === 'Nonaktif'
+        )
+        ->count();
+
+    $kontrakDraft = $kontrakDashboard
+        ->filter(fn ($kontrak) =>
+            $this->tentukanStatusKontrak($kontrak, $hariIni) === 'Draft'
+        )
+        ->count();
+
+    /*
+    |--------------------------------------------------------------------------
+    | 4. GRAFIK KONTRAK PER TAHUN
+    |--------------------------------------------------------------------------
+    */
+
+    $dataTahunan = $kontrakDashboard
+        ->filter(fn ($kontrak) => $kontrak->tanggal_pengajuan !== null)
+        ->groupBy(function ($kontrak) {
+            return Carbon::parse($kontrak->tanggal_pengajuan)->format('Y');
+        })
+        ->map(fn ($items) => $items->count())
+        ->sortKeys();
+
+    /*
+    |--------------------------------------------------------------------------
+    | 5. GRAFIK STATUS PERPANJANGAN
+    |--------------------------------------------------------------------------
+    */
+
+    $dataPerpanjanganKontrak = $kontrakDashboard
+        ->groupBy(function ($kontrak) {
+            return $kontrak->status_perpanjangan
+                ?: 'Belum Dikonfirmasi';
+        })
+        ->map(fn ($items) => $items->count());
+
+    /*
+    |--------------------------------------------------------------------------
+    | 6. QUERY DAFTAR KONTRAK
+    |--------------------------------------------------------------------------
+    */
+
+    $query = Kontrak::with([
+        'kerjaSama',
+        'tenant.brand',
+        'tenant.lokasi',
+        'lokasi',
+    ]);
+
+    // Pencarian.
+    if ($request->filled('search')) {
+        $search = trim($request->input('search'));
+
+        $query->where(function ($q) use ($search) {
+
+            $q->where('nomor_kontrak', 'like', "%{$search}%")
+
+                ->orWhereHas('kerjaSama', function ($ks) use ($search) {
+                    $ks->where('nomor_kerja_sama', 'like', "%{$search}%")
+                        ->orWhere('mitra_usaha', 'like', "%{$search}%");
+                })
+
+                ->orWhereHas('tenant', function ($tenant) use ($search) {
+                    $tenant->where('nama_tenant', 'like', "%{$search}%")
+                        ->orWhere('mitra_usaha', 'like', "%{$search}%")
+                        ->orWhereHas('brand', function ($brand) use ($search) {
+                            $brand->where('nama_brand', 'like', "%{$search}%");
+                        });
+                })
+
+                ->orWhereHas('lokasi', function ($lokasi) use ($search) {
+                    $lokasi->where('lokasi', 'like', "%{$search}%")
+                        ->orWhere('kode_ruang', 'like', "%{$search}%");
+                })
+
+                ->orWhereHas('tenant.lokasi', function ($lokasi) use ($search) {
+                    $lokasi->where('lokasi', 'like', "%{$search}%")
+                        ->orWhere('kode_ruang', 'like', "%{$search}%");
+                });
+        });
+    }
+
+    // Filter tahun.
+    if ($request->filled('tahun')) {
+        $query->whereYear('tanggal_pengajuan', $request->input('tahun'));
     }
 
     // Filter terminal.
     if ($request->filled('terminal')) {
-        if ($kontrak->lokasi?->terminal !== $request->terminal) {
-            return false;
-        }
+        $terminal = $request->input('terminal');
+
+        $query->where(function ($q) use ($terminal) {
+            $q->whereHas('tenant.lokasi', function ($lokasi) use ($terminal) {
+                $lokasi->where('terminal', $terminal);
+            })->orWhereHas('lokasi', function ($lokasi) use ($terminal) {
+                $lokasi->where('terminal', $terminal);
+            });
+        });
     }
 
     // Filter jenis usaha.
     if ($request->filled('jenis_usaha')) {
-        $jenisUsaha = $kontrak->kerjaSama?->jenis_usaha
-            ?? $kontrak->tenant?->jenis_usaha;
+        $jenisUsaha = $request->input('jenis_usaha');
 
-        if ($jenisUsaha !== $request->jenis_usaha) {
+        $query->where(function ($q) use ($jenisUsaha) {
+            $q->whereHas('tenant', function ($tenant) use ($jenisUsaha) {
+                $tenant->where('jenis_usaha', $jenisUsaha)
+                    ->orWhereHas('brand', function ($brand) use ($jenisUsaha) {
+                        $brand->where('jenis_usaha', $jenisUsaha);
+                    });
+            })->orWhereHas('kerjaSama', function ($ks) use ($jenisUsaha) {
+                $ks->where('jenis_usaha', $jenisUsaha);
+            });
+        });
+    }
+
+    // Pengurutan.
+    switch ($request->input('sort', 'newest')) {
+        case 'oldest':
+            $query->orderBy('created_at', 'asc');
+            break;
+
+        default:
+            $query->orderByDesc('created_at');
+            break;
+    }
+
+    $kontraks = $query->get();
+
+    // Pengurutan nama brand dilakukan setelah relasi dimuat.
+    if ($request->input('sort') === 'az') {
+        $kontraks = $kontraks->sortBy(
+            fn ($kontrak) => $kontrak->tenant?->brand?->nama_brand ?? ''
+        )->values();
+    } elseif ($request->input('sort') === 'za') {
+        $kontraks = $kontraks->sortByDesc(
+            fn ($kontrak) => $kontrak->tenant?->brand?->nama_brand ?? ''
+        )->values();
+    }
+
+    // Filter status.
+    if (
+        $request->filled('status') &&
+        $request->input('status') !== 'Belum Dibuat'
+    ) {
+        $statusDipilih = $request->input('status');
+
+        $kontraks = $kontraks
+            ->filter(fn ($kontrak) =>
+                $this->tentukanStatusKontrak($kontrak, $hariIni) === $statusDipilih
+            )
+            ->values();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | 7. KANDIDAT KONTRAK BERDASARKAN TENANT
+    |--------------------------------------------------------------------------
+    */
+
+    $kandidatKontrakSemua = Tenant::with([
+    'kerjaSama',
+    'brand',
+    'lokasi',
+    'kontraks.kerjaSama',
+    'kontraks.tenant',
+])
+    ->get()
+    ->filter(function ($tenant) {
+
+        // Tenant harus memiliki lokasi.
+        if (!$tenant->lokasi) {
             return false;
         }
-    }
 
-    return true;
-})->values();
+        // Gunakan BA milik tenant terlebih dahulu.
+        // Jika kosong, gunakan BA final dari Kerja Sama.
+        $pathBeritaAcara = $tenant->berita_acara_final_path
+            ?: $tenant->kerjaSama?->berita_acara_final_path;
 
-/*
-|--------------------------------------------------------------------------
-| 2. STATISTIK KONTRAK
-|--------------------------------------------------------------------------
-*/
-
-$totalKontrak = $kontrakDashboard->count();
-
-$kontrakAktif = $kontrakDashboard
-    ->filter(fn ($kontrak) => $this->tentukanStatusKontrak($kontrak, $hariIni) === 'Aktif')
-    ->count();
-
-$kontrakNonAktif = $kontrakDashboard
-    ->filter(fn ($kontrak) => $this->tentukanStatusKontrak($kontrak, $hariIni) === 'Nonaktif')
-    ->count();
-
-$kontrakDraft = $kontrakDashboard
-    ->filter(fn ($kontrak) => $this->tentukanStatusKontrak($kontrak, $hariIni) === 'Draft')
-    ->count();
-
-/*
-|--------------------------------------------------------------------------
-| 3. DATA GRAFIK KONTRAK PER TAHUN
-|--------------------------------------------------------------------------
-*/
-
-$dataTahunan = $kontrakDashboard
-    ->filter(fn ($kontrak) => $kontrak->tanggal_pengajuan !== null)
-    ->groupBy(function ($kontrak) {
-        return Carbon::parse($kontrak->tanggal_pengajuan)->format('Y');
-    })
-    ->map(fn ($items) => $items->count())
-    ->sortKeys();
-
-/*
-|--------------------------------------------------------------------------
-| 4. DATA GRAFIK STATUS PERPANJANGAN
-|--------------------------------------------------------------------------
-*/
-
-$dataPerpanjanganKontrak = $kontrakDashboard
-    ->groupBy(function ($kontrak) {
-        return $kontrak->status_perpanjangan
-            ?: 'Belum Dikonfirmasi';
-    })
-    ->map(fn ($items) => $items->count());
-        /*
-        |--------------------------------------------------------------------------
-        | 3. QUERY DAFTAR KONTRAK
-        |--------------------------------------------------------------------------
-        */
-
-        $query = Kontrak::with([
-            'kerjaSama',
-            'tenant',
-            'lokasi',
-        ]);
-
-        // Pencarian berdasarkan nomor kontrak, kerja sama, mitra, tenant, dan lokasi.
-        if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-
-            $query->where(function ($q) use ($search) {
-                $q->where('nomor_kontrak', 'like', "%{$search}%")
-                    ->orWhereHas('kerjaSama', function ($ks) use ($search) {
-                        $ks->where('nomor_kerja_sama', 'like', "%{$search}%")
-                            ->orWhere('mitra_usaha', 'like', "%{$search}%")
-                            ->orWhere('brand', 'like', "%{$search}%");
-                    })
-                    ->orWhereHas('tenant', function ($tenant) use ($search) {
-                        $tenant->where('nama_tenant', 'like', "%{$search}%")
-                            ->orWhere('mitra_usaha', 'like', "%{$search}%");
-                    })
-                    ->orWhereHas('lokasi', function ($lokasi) use ($search) {
-                        $lokasi->where('lokasi', 'like', "%{$search}%")
-                            ->orWhere('kode_ruang', 'like', "%{$search}%");
-                    });
-            });
+        // BA final harus benar-benar tersedia.
+        if (
+            !$pathBeritaAcara ||
+            !Storage::disk('local')->exists($pathBeritaAcara)
+        ) {
+            return false;
         }
 
-        // Filter tahun pengajuan.
-if ($request->filled('tahun')) {
-    $query->whereYear('tanggal_pengajuan', $request->input('tahun'));
-}
-
-// Filter terminal.
-if ($request->filled('terminal')) {
-    $terminal = $request->input('terminal');
-
-    $query->whereHas('lokasi', function ($q) use ($terminal) {
-        $q->where('terminal', $terminal);
-    });
-}
-
-// Filter jenis usaha.
-if ($request->filled('jenis_usaha')) {
-    $jenisUsaha = $request->input('jenis_usaha');
-
-    $query->where(function ($q) use ($jenisUsaha) {
-        $q->whereHas('kerjaSama', function ($ks) use ($jenisUsaha) {
-            $ks->where('jenis_usaha', $jenisUsaha);
-        })->orWhereHas('tenant', function ($tenant) use ($jenisUsaha) {
-            $tenant->where('jenis_usaha', $jenisUsaha);
+        // Cegah kontrak aktif ganda pada tenant yang sama.
+        $memilikiKontrakAktif = $tenant->kontraks->contains(function ($kontrak) {
+            return !$kontrak->tanggal_pengakhiran
+                && $this->tentukanStatusKontrak($kontrak) !== 'Nonaktif';
         });
-    });
-}
 
-        // Pengurutan daftar kontrak.
-        switch ($request->input('sort', 'newest')) {
-            case 'oldest':
-                $query->orderBy('created_at', 'asc');
-                break;
+        return !$memilikiKontrakAktif;
+    })
+    ->values();
 
-            case 'az':
-                $query->orderBy(
-                    KerjaSama::select('brand')
-                        ->whereColumn('kerja_samas.id', 'kontraks.kerja_sama_id')
-                );
-                break;
+    $kandidatKontrak = $kandidatKontrakSemua;
 
-            case 'za':
-                $query->orderByDesc(
-                    KerjaSama::select('brand')
-                        ->whereColumn('kerja_samas.id', 'kontraks.kerja_sama_id')
-                );
-                break;
+    // Filter tahun kandidat.
+    if ($request->filled('tahun')) {
+        $tahun = $request->input('tahun');
 
-            default:
-                $query->orderByDesc('created_at');
-                break;
-        }
+        $kandidatKontrak = $kandidatKontrak->filter(function ($tenant) use ($tahun) {
+            $tanggalPengajuan = $tenant->tanggal_pengajuan
+                ?? $tenant->kerjaSama?->tanggal_pengajuan;
 
-        $kontraks = $query->get();
-
-        // Filter status dilakukan setelah data diambil karena status Aktif/Nonaktif
-        // ditentukan dari keberadaan PDF final dan tanggal berakhir kerja sama.
-        if ($request->filled('status') && $request->input('status') !== 'Belum Dibuat') {
-            $statusDipilih = $request->input('status');
-
-            $kontraks = $kontraks
-                ->filter(fn ($kontrak) => $this->tentukanStatusKontrak($kontrak, $hariIni) === $statusDipilih)
-                ->values();
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | 4. DATA KANDIDAT KONTRAK (BELUM DIBUAT)
-        |--------------------------------------------------------------------------
-        */
-
-        $kerjaSamaSudahAdaKontrak = Kontrak::pluck('kerja_sama_id');
-
-        $kandidatKontrakSemua = KerjaSama::with([
-            'tenant',
-            'lokasi',
-            'aktivasi',
-        ])
-            ->whereNotNull('berita_acara_path')
-            ->latest()
-            ->get()
-            ->filter(function ($kerjaSama) use ($kerjaSamaSudahAdaKontrak) {
-                $baTersedia = Storage::disk('local')->exists($kerjaSama->berita_acara_path);
-
-                return $baTersedia
-                    && $kerjaSama->tenant !== null
-                    && $kerjaSama->lokasi !== null
-                    && !$kerjaSamaSudahAdaKontrak->contains($kerjaSama->id);
-            })
-            ->values();
-
-        $kandidatKontrak = $kandidatKontrakSemua;
-
-        // Filter periode kandidat.
-        if ($request->filled('tahun')) {
-            $tahun = $request->input('tahun');
-
-            $kandidatKontrak = $kandidatKontrak->filter(function ($kerjaSama) use ($tahun) {
-                return $kerjaSama->tanggal_pengajuan
-                    && Carbon::parse($kerjaSama->tanggal_pengajuan)->format('Y') === $tahun;
-            });
-        }
-
-        // Filter terminal kandidat.
-        if ($request->filled('terminal')) {
-            $terminal = $request->input('terminal');
-
-            $kandidatKontrak = $kandidatKontrak->filter(function ($kerjaSama) use ($terminal) {
-                return $kerjaSama->lokasi?->terminal === $terminal;
-            });
-        }
-
-        // Filter jenis usaha kandidat.
-        if ($request->filled('jenis_usaha')) {
-            $jenisUsaha = $request->input('jenis_usaha');
-
-            $kandidatKontrak = $kandidatKontrak->filter(function ($kerjaSama) use ($jenisUsaha) {
-                $jenis = $kerjaSama->jenis_usaha
-                    ?? $kerjaSama->tenant?->jenis_usaha;
-
-                return $jenis === $jenisUsaha;
-            });
-        }
-
-        // Jumlah Belum Dibuat mengikuti filter dashboard,
-        // tetapi tidak dipengaruhi pencarian.
-        $kontrakBelumDibuat = $kandidatKontrak->count();
-
-        // Pencarian kandidat kontrak.
-        if ($request->filled('search')) {
-            $keyword = strtolower(trim($request->input('search')));
-
-            $kandidatKontrak = $kandidatKontrak->filter(function ($kerjaSama) use ($keyword) {
-                $nilaiPencarian = [
-                    $kerjaSama->nomor_kerja_sama,
-                    $kerjaSama->mitra_usaha,
-                    $kerjaSama->brand,
-                    $kerjaSama->tenant?->nama_tenant,
-                    $kerjaSama->lokasi?->lokasi,
-                    $kerjaSama->lokasi?->kode_ruang,
-                ];
-
-                foreach ($nilaiPencarian as $nilai) {
-                    if ($nilai !== null && str_contains(strtolower((string) $nilai), $keyword)) {
-                        return true;
-                    }
-                }
-
-                return false;
-            });
-        }
-
-        // Kandidat hanya ditampilkan saat status Belum Dibuat dipilih atau tanpa filter status.
-        if ($request->filled('status') && $request->input('status') !== 'Belum Dibuat') {
-            $kandidatKontrak = collect();
-        }
-
-
-        // Pengurutan kandidat kontrak.
-        switch ($request->input('sort', 'newest')) {
-            case 'oldest':
-                $kandidatKontrak = $kandidatKontrak->sortBy('created_at')->values();
-                break;
-
-            case 'az':
-                $kandidatKontrak = $kandidatKontrak->sortBy('brand')->values();
-                break;
-
-            case 'za':
-                $kandidatKontrak = $kandidatKontrak->sortByDesc('brand')->values();
-                break;
-
-            default:
-                $kandidatKontrak = $kandidatKontrak->sortByDesc('created_at')->values();
-                break;
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | 5. DATA STATUS UNTUK GRAFIK
-        |--------------------------------------------------------------------------
-        */
-
-        $dataStatus = [
-            'Belum Dibuat' => $kontrakBelumDibuat,
-            'Draft' => $kontrakDraft,
-            'Aktif' => $kontrakAktif,
-            'Nonaktif' => $kontrakNonAktif,
-        ];
-
-        /*
-        |--------------------------------------------------------------------------
-        | PILIHAN FILTER DASHBOARD
-        |--------------------------------------------------------------------------
-        */
-
-        $tahunTersedia = $semuaKontrak
-            ->pluck('tanggal_pengajuan')
-            ->filter()
-            ->map(fn ($tanggal) => Carbon::parse($tanggal)->format('Y'))
-            ->unique()
-            ->sortDesc()
-            ->values();
-
-        $terminalTersedia = $semuaKontrak
-            ->pluck('lokasi.terminal')
-            ->merge(
-                $kandidatKontrakSemua->pluck('lokasi.terminal')
-            )
-            ->filter()
-            ->unique()
-            ->sort()
-            ->values();
-
-        $jenisUsahaTersedia = $semuaKontrak
-            ->map(fn ($kontrak) =>
-                $kontrak->kerjaSama?->jenis_usaha
-                ?? $kontrak->tenant?->jenis_usaha
-            )
-            ->merge(
-                $kandidatKontrakSemua->map(fn ($kerjaSama) =>
-                    $kerjaSama->jenis_usaha
-                    ?? $kerjaSama->tenant?->jenis_usaha
-                )
-            )
-            ->filter()
-            ->unique()
-            ->sort()
-            ->values();
-
-// Data kontrak untuk simulasi What-If di halaman Index.
-$dataWhatIfKontrak = $semuaKontrak->map(function ($kontrak) use ($hariIni) {
-
-    $tanggalBerakhir = $kontrak->kerjaSama?->tanggal_berakhir;
-
-    return [
-        'id' => $kontrak->id,
-
-        'nomor_kontrak' => $kontrak->nomor_kontrak ?: '-',
-
-        'mitra' => $kontrak->nama_mitra_snapshot
-            ?: '-',
-
-        'tenant' => $kontrak->tenant?->nama_tenant ?: '-',
-
-        'status' => $this->tentukanStatusKontrak(
-            $kontrak,
-            $hariIni
-        ),
-
-        'tanggal_berakhir' => $tanggalBerakhir
-            ? Carbon::parse($tanggalBerakhir)->toDateString()
-            : null,
-
-        'status_perpanjangan' => $kontrak->status_perpanjangan
-            ?: 'Belum Dikonfirmasi',
-    ];
-})->values();
-
-        /*
-        |--------------------------------------------------------------------------
-        | 6. KIRIM DATA KE VIEW
-        |--------------------------------------------------------------------------
-        */
-
-        return view('kontrak.index', compact(
-            'kontraks',
-            'kandidatKontrak',
-            'totalKontrak',
-            'kontrakBelumDibuat',
-            'kontrakDraft',
-            'kontrakAktif',
-            'kontrakNonAktif',
-            'dataStatus',
-            'dataTahunan',
-            'dataPerpanjanganKontrak',
-            'tahunTersedia',
-            'terminalTersedia',
-            'jenisUsahaTersedia',
-            'dataWhatIfKontrak'
-        ));
+            return $tanggalPengajuan
+                && Carbon::parse($tanggalPengajuan)->format('Y') === $tahun;
+        });
     }
+
+    // Filter terminal kandidat.
+    if ($request->filled('terminal')) {
+        $terminal = $request->input('terminal');
+
+        $kandidatKontrak = $kandidatKontrak->filter(
+            fn ($tenant) => $tenant->lokasi?->terminal === $terminal
+        );
+    }
+
+    // Filter jenis usaha kandidat.
+    if ($request->filled('jenis_usaha')) {
+        $jenisUsaha = $request->input('jenis_usaha');
+
+        $kandidatKontrak = $kandidatKontrak->filter(function ($tenant) use ($jenisUsaha) {
+            $jenis = $tenant->jenis_usaha
+                ?? $tenant->brand?->jenis_usaha;
+
+            return $jenis === $jenisUsaha;
+        });
+    }
+
+    // Jumlah kandidat sebelum pencarian.
+    $kontrakBelumDibuat = $kandidatKontrak->count();
+
+    // Pencarian kandidat.
+    if ($request->filled('search')) {
+        $keyword = strtolower(trim($request->input('search')));
+
+        $kandidatKontrak = $kandidatKontrak->filter(function ($tenant) use ($keyword) {
+
+            $nilaiPencarian = [
+                $tenant->kerjaSama?->nomor_kerja_sama,
+                $tenant->mitra_usaha,
+                $tenant->nama_tenant,
+                $tenant->brand?->nama_brand,
+                $tenant->lokasi?->lokasi,
+                $tenant->lokasi?->kode_ruang,
+            ];
+
+            foreach ($nilaiPencarian as $nilai) {
+                if (
+                    $nilai !== null &&
+                    str_contains(strtolower((string) $nilai), $keyword)
+                ) {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+    }
+
+    // Kandidat hanya tampil saat status Belum Dibuat atau tanpa filter status.
+    if (
+        $request->filled('status') &&
+        $request->input('status') !== 'Belum Dibuat'
+    ) {
+        $kandidatKontrak = collect();
+    }
+
+    // Pengurutan kandidat.
+    switch ($request->input('sort', 'newest')) {
+        case 'oldest':
+            $kandidatKontrak = $kandidatKontrak->sortBy('created_at')->values();
+            break;
+
+        case 'az':
+            $kandidatKontrak = $kandidatKontrak
+                ->sortBy(fn ($tenant) => $tenant->brand?->nama_brand ?? '')
+                ->values();
+            break;
+
+        case 'za':
+            $kandidatKontrak = $kandidatKontrak
+                ->sortByDesc(fn ($tenant) => $tenant->brand?->nama_brand ?? '')
+                ->values();
+            break;
+
+        default:
+            $kandidatKontrak = $kandidatKontrak->sortByDesc('created_at')->values();
+            break;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | 8. DATA STATUS GRAFIK
+    |--------------------------------------------------------------------------
+    */
+
+    $dataStatus = [
+        'Belum Dibuat' => $kontrakBelumDibuat,
+        'Draft' => $kontrakDraft,
+        'Aktif' => $kontrakAktif,
+        'Nonaktif' => $kontrakNonAktif,
+    ];
+
+    /*
+    |--------------------------------------------------------------------------
+    | 9. PILIHAN FILTER
+    |--------------------------------------------------------------------------
+    */
+
+    $tahunTersedia = $semuaKontrak
+        ->pluck('tanggal_pengajuan')
+        ->filter()
+        ->map(fn ($tanggal) => Carbon::parse($tanggal)->format('Y'))
+        ->merge(
+            $kandidatKontrakSemua->map(function ($tenant) {
+                $tanggal = $tenant->tanggal_pengajuan
+                    ?? $tenant->kerjaSama?->tanggal_pengajuan;
+
+                return $tanggal
+                    ? Carbon::parse($tanggal)->format('Y')
+                    : null;
+            })
+        )
+        ->filter()
+        ->unique()
+        ->sortDesc()
+        ->values();
+
+    $terminalTersedia = collect(
+    $semuaKontrak
+        ->map(fn ($kontrak) =>
+            $kontrak->tenant?->lokasi?->terminal
+            ?? $kontrak->lokasi?->terminal
+        )
+        ->all()
+    )
+    ->merge(
+        $kandidatKontrakSemua->map(
+            fn ($tenant) => $tenant->lokasi?->terminal
+        )
+    )
+    ->filter()
+    ->unique()
+    ->sort()
+    ->values();
+
+    $jenisUsahaKontrak = collect(
+    $semuaKontrak->map(fn ($kontrak) =>
+        $kontrak->tenant?->jenis_usaha
+        ?? $kontrak->tenant?->brand?->jenis_usaha
+        ?? $kontrak->kerjaSama?->jenis_usaha
+    )->all()
+);
+
+$jenisUsahaKandidat = collect(
+    $kandidatKontrakSemua->map(fn ($tenant) =>
+        $tenant->jenis_usaha
+        ?? $tenant->brand?->jenis_usaha
+    )->all()
+);
+
+$jenisUsahaTersedia = $jenisUsahaKontrak
+    ->concat($jenisUsahaKandidat)
+    ->filter()
+    ->unique()
+    ->sort()
+    ->values();
+    /*
+    |--------------------------------------------------------------------------
+    | 10. DATA WHAT-IF
+    |--------------------------------------------------------------------------
+    */
+
+    $dataWhatIfKontrak = $semuaKontrak->map(function ($kontrak) use ($hariIni) {
+
+        $tanggalBerakhir = $kontrak->tenant?->tanggal_berakhir
+            ?? $kontrak->kerjaSama?->tanggal_berakhir;
+
+        return [
+            'id' => $kontrak->id,
+            'nomor_kontrak' => $kontrak->nomor_kontrak ?: '-',
+            'mitra' => $kontrak->nama_mitra_snapshot
+                ?: $kontrak->tenant?->mitra_usaha
+                ?: $kontrak->kerjaSama?->mitra_usaha
+                ?: '-',
+            'tenant' => $kontrak->tenant?->nama_tenant ?: '-',
+            'status' => $this->tentukanStatusKontrak($kontrak, $hariIni),
+            'tanggal_berakhir' => $tanggalBerakhir
+                ? Carbon::parse($tanggalBerakhir)->toDateString()
+                : null,
+            'status_perpanjangan' => $kontrak->status_perpanjangan
+                ?: 'Belum Dikonfirmasi',
+        ];
+    })->values();
+
+    /*
+    |--------------------------------------------------------------------------
+    | 11. KIRIM DATA KE VIEW
+    |--------------------------------------------------------------------------
+    */
+
+    return view('kontrak.index', compact(
+        'kontraks',
+        'kandidatKontrak',
+        'totalKontrak',
+        'kontrakBelumDibuat',
+        'kontrakDraft',
+        'kontrakAktif',
+        'kontrakNonAktif',
+        'dataStatus',
+        'dataTahunan',
+        'dataPerpanjanganKontrak',
+        'tahunTersedia',
+        'terminalTersedia',
+        'jenisUsahaTersedia',
+        'dataWhatIfKontrak'
+    ));
+}
 
     /**
      * Membuat kontrak dari kerja sama yang Berita Acara-nya sudah dibuat.
      */
+    /** Membuat kontrak secara spesifik untuk satu tenant. */
+    public function storeTenant(Request $request, Tenant $tenant)
+    {
+        $tenant->load('kerjaSama', 'lokasi', 'kontraks');
+        if (!$tenant->lokasi || !$tenant->berita_acara_final_path || !Storage::disk('local')->exists($tenant->berita_acara_final_path)) {
+            return back()->with('error', 'Tenant harus memiliki lokasi dan Berita Acara final sebelum kontrak dibuat.');
+        }
+        $kontrakAktif = $tenant->kontraks->contains(function ($item) {
+            return !$item->tanggal_pengakhiran && $this->tentukanStatusKontrak($item) !== 'Nonaktif';
+        });
+        if ($kontrakAktif) {
+            return back()->with('info', 'Tenant ini masih memiliki kontrak yang belum diakhiri.');
+        }
+        $kontrak = DB::transaction(function () use ($tenant) {
+            $next = ((int) Kontrak::lockForUpdate()->max('id')) + 1;
+            return Kontrak::create([
+                'nomor_kontrak' => sprintf('KTR/JUANDA/%s/%04d', now()->format('Y'), $next),
+                'kerja_sama_id' => $tenant->kerja_sama_id,
+                'tenant_id' => $tenant->id,
+                'lokasi_id' => $tenant->lokasi->id,
+                'tanggal_pengajuan' => now()->toDateString(),
+                'ba_path' => $tenant->berita_acara_final_path,
+                'status' => 'Draft',
+            ]);
+        });
+        AuditLog::catat('Kontrak', 'Kontrak dibuat untuk tenant', 'Kontrak ' . $kontrak->nomor_kontrak . ' dibuat untuk tenant ' . $tenant->nama_tenant . '.', $kontrak, 'info');
+        return redirect()->route('kontrak.show', $kontrak->id)->with('success', 'Kontrak untuk tenant berhasil dibuat.');
+    }
+
+    /**
+     * Menonaktifkan pembuatan kontrak melalui kerja sama.
+     * Pembuatan kontrak baru harus dilakukan berdasarkan tenant.
+     */
     public function store(Request $request, $kerjaSamaId)
     {
-        try {
-            $kontrak = DB::transaction(function () use ($kerjaSamaId) {
-
-                // Ambil data kerja sama beserta relasinya.
-                $kerjaSama = KerjaSama::with([
-                    'tenant',
-                    'lokasi',
-                    'aktivasi',
-                ])
-                    ->lockForUpdate()
-                    ->findOrFail($kerjaSamaId);
-
-                // Pastikan dokumen Berita Acara tersedia.
-                if (
-                    !$kerjaSama->berita_acara_path ||
-                    !Storage::disk('local')->exists(
-                        $kerjaSama->berita_acara_path
-                    )
-                ) {
-                    throw new \RuntimeException(
-                        'Kontrak belum dapat dibuat karena dokumen Berita Acara tidak tersedia.'
-                    );
-                }
-
-                // Ambil data tenant.
-                $tenant = $kerjaSama->tenant
-                    ?? Tenant::where(
-                        'kerja_sama_id',
-                        $kerjaSama->id
-                    )->first();
-
-                // Ambil data lokasi.
-                $lokasi = $kerjaSama->lokasi;
-
-                // Pastikan data utama tersedia.
-                if (!$tenant || !$lokasi) {
-                    throw new \RuntimeException(
-                        'Data tenant atau lokasi belum lengkap.'
-                    );
-                }
-
-                // Cegah pembuatan kontrak ganda.
-                $sudahAda = Kontrak::where(
-                    'kerja_sama_id',
-                    $kerjaSama->id
-                )->exists();
-
-                if ($sudahAda) {
-                    throw new \RuntimeException(
-                        'Kontrak untuk kerja sama ini sudah pernah dibuat.'
-                    );
-                }
-
-                // Buat kontrak dengan status Draft.
-                return Kontrak::create([
-                    'nomor_kontrak' => sprintf(
-                        'KTR/JUANDA/%s/%04d',
-                        now()->format('Y'),
-                        $kerjaSama->id
-                    ),
-
-                    'kerja_sama_id' => $kerjaSama->id,
-                    'tenant_id' => $tenant->id,
-                    'lokasi_id' => $lokasi->id,
-
-                    'tanggal_pengajuan' => now()->toDateString(),
-                    'status' => 'Draft',
-                ]);
-            });
-
-            AuditLog::catat(
-    'Kontrak',
-    'Kontrak dibuat',
-    'Kontrak baru berhasil dibuat dengan nomor ' . $kontrak->nomor_kontrak,
-    $kontrak,
-    'info'
-);
-
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Data dokumen kontrak berhasil disimpan.'
-                ]);
-            }
-
-            return redirect()
-                ->route('kontrak.show', $kontrak->id)
-                ->with(
-                    'success',
-                    'Data dokumen kontrak berhasil disimpan.'
-                );
-        } catch (\RuntimeException $e) {
-
-            return redirect()
-                ->route('kontrak')
-                ->with('error', $e->getMessage());
-        }
+        return redirect()
+            ->route('kontrak')
+            ->with(
+                'error',
+                'Pembuatan kontrak melalui kerja sama sudah tidak tersedia. Silakan buat kontrak melalui data tenant.'
+            );
     }
+
         /**
      * Menampilkan detail kontrak dan halaman dokumen kontrak.
      */
@@ -1032,11 +1052,11 @@ $dataWhatIfKontrak = $semuaKontrak->map(function ($kontrak) use ($hariIni) {
         $dataKerjaSama = [
             'nomor_kerja_sama' => $kerjaSama->nomor_kerja_sama,
             'mitra_usaha' => $kerjaSama->mitra_usaha,
-            'brand' => $kerjaSama->brand,
-            'jenis_usaha' => $kerjaSama->jenis_usaha,
-            'bentuk_kerja_sama' => $kerjaSama->bentuk_kerja_sama,
-            'tanggal_mulai' => $kerjaSama->tanggal_mulai,
-            'tanggal_berakhir' => $kerjaSama->tanggal_berakhir,
+            'brand' => $tenant?->brand?->nama_brand ?? $kerjaSama->brand,
+            'jenis_usaha' => $tenant?->jenis_usaha ?? $kerjaSama->jenis_usaha,
+            'bentuk_kerja_sama' => $tenant?->bentuk_kerja_sama ?? $kerjaSama->bentuk_kerja_sama,
+            'tanggal_mulai' => $tenant?->tanggal_mulai ?? $kerjaSama->tanggal_mulai,
+            'tanggal_berakhir' => $tenant?->tanggal_berakhir ?? $kerjaSama->tanggal_berakhir,
         ];
 
         $dataLokasi = [
@@ -1108,8 +1128,569 @@ $dataWhatIfKontrak = $semuaKontrak->map(function ($kontrak) use ($hariIni) {
     }
 
     /**
-     * Menampilkan halaman upload dokumen kontrak final.
+ * Menampilkan PDF surat pengajuan pengakhiran kontrak.
+ */
+public function lihatSuratPengajuanPengakhiran($id)
+{
+    $kontrak = Kontrak::findOrFail($id);
+
+    $path = $kontrak->surat_pengajuan_pengakhiran_path;
+
+    if (!$path || !Storage::disk('local')->exists($path)) {
+        abort(404, 'Surat pengajuan pengakhiran belum tersedia.');
+    }
+
+    return response()->file(
+        Storage::disk('local')->path($path),
+        [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="Surat_Pengajuan_Pengakhiran_' . $kontrak->id . '.pdf"',
+        ]
+    );
+}
+
+/**
+ * Mengunduh PDF surat pengajuan pengakhiran kontrak.
+ */
+public function unduhSuratPengajuanPengakhiran($id)
+{
+    $kontrak = Kontrak::findOrFail($id);
+
+    $path = $kontrak->surat_pengajuan_pengakhiran_path;
+
+    if (!$path || !Storage::disk('local')->exists($path)) {
+        abort(404, 'Surat pengajuan pengakhiran belum tersedia.');
+    }
+
+    return Storage::disk('local')->download(
+        $path,
+        'Surat_Pengajuan_Pengakhiran_' . $kontrak->id . '.pdf'
+    );
+}
+    
+    /**
+     * Menampilkan halaman Akhiri Kontrak.
      */
+    public function formAkhiri($id)
+    {
+        $kontrak = Kontrak::with([
+            'kerjaSama',
+            'tenant',
+            'lokasi'
+        ])->findOrFail($id);
+
+        // Jika kontrak sudah benar-benar berakhir, halaman tidak perlu dibuka.
+        if ($kontrak->tanggal_pengakhiran) {
+            return redirect()
+                ->route('kontrak')
+                ->with(
+                    'info',
+                    'Kontrak ini sudah berakhir.'
+                );
+        }
+
+        // Menentukan kondisi kedua section.
+        $pengajuanSudahDiajukan =
+            $kontrak->status_pengakhiran !== null &&
+            $kontrak->status_pengakhiran !== 'Belum Diajukan';
+
+        $keputusanSudahDicatat = in_array(
+            $kontrak->status_pengakhiran,
+            ['Disetujui', 'Ditolak'],
+            true
+        );
+
+        $bolehAjukan = !$pengajuanSudahDiajukan;
+
+        $bolehCatatKeputusan =
+            $kontrak->status_pengakhiran === 'Diajukan';
+
+        return view('kontrak.akhiri', compact(
+            'kontrak',
+            'pengajuanSudahDiajukan',
+            'keputusanSudahDicatat',
+            'bolehAjukan',
+            'bolehCatatKeputusan'
+        ));
+    }
+
+
+/**
+ * Menyimpan pengajuan dan membuat surat PDF pengakhiran kontrak.
+ */
+public function ajukanPengakhiran(Request $request, $id)
+{
+    $kontrak = Kontrak::with([
+        'kerjaSama',
+        'tenant.brand',
+        'tenant.lokasi',
+        'lokasi'
+    ])->findOrFail($id);
+
+    // Pastikan kontrak belum pernah diajukan atau diakhiri.
+    if ($kontrak->tanggal_pengakhiran) {
+        return redirect()
+            ->route('kontrak')
+            ->with('info', 'Kontrak ini sudah berakhir.');
+    }
+
+    if (
+        $kontrak->status_pengakhiran &&
+        $kontrak->status_pengakhiran !== 'Belum Diajukan'
+    ) {
+        return back()
+            ->with('error', 'Pengajuan akhiri kontrak sudah pernah dilakukan.')
+            ->withInput();
+    }
+
+    // Dokumen final wajib tersedia.
+    if (!$this->sudahUploadFinal($kontrak)) {
+        return back()
+            ->with('error', 'Kontrak belum memiliki dokumen final.');
+    }
+
+    $tanggalMulai = $kontrak->tenant?->tanggal_mulai
+        ?? $kontrak->kerjaSama?->tanggal_mulai;
+
+    $tanggalAkhir = $kontrak->tenant?->tanggal_berakhir
+        ?? $kontrak->kerjaSama?->tanggal_berakhir;
+
+    // Pengakhiran lebih awal tidak diperlukan jika masa kontrak sudah lewat.
+    if (
+        $tanggalAkhir &&
+        Carbon::parse($tanggalAkhir)->lt(now()->startOfDay())
+    ) {
+        return back()->with(
+            'error',
+            'Masa kontrak sudah berakhir. Pengakhiran lebih awal tidak diperlukan.'
+        );
+    }
+
+    $tanggalRule = $tanggalMulai
+        ? 'after_or_equal:' . Carbon::parse($tanggalMulai)->toDateString()
+        : 'date';
+
+    $data = $request->validate([
+        'tanggal_pengajuan_pengakhiran' => [
+            'required',
+            'date',
+            'before_or_equal:today',
+            $tanggalRule
+        ],
+        'alasan_pengakhiran' => [
+            'required',
+            'string',
+            'min:10',
+            'max:5000'
+        ],
+        'ttd_pengakhiran' => [
+            'nullable',
+            'image',
+            'mimes:png,jpg,jpeg',
+            'max:2048'
+        ],
+        'ttd_canvas' => [
+            'nullable',
+            'string',
+            'max:5000000'
+        ],
+        'password' => [
+            'required',
+            'string'
+        ],
+    ]);
+
+    // Verifikasi password akun yang sedang login.
+    if (!Hash::check($data['password'], $request->user()->password)) {
+        return back()
+            ->withErrors([
+                'password' => 'Password yang dimasukkan tidak sesuai.'
+            ])
+            ->withInput();
+    }
+
+    // Pastikan salah satu sumber tanda tangan tersedia.
+    if (
+        !$request->hasFile('ttd_pengakhiran') &&
+        empty($data['ttd_canvas'])
+    ) {
+        return back()
+            ->withErrors([
+                'ttd_pengakhiran' => 'Tanda tangan wajib diisi.'
+            ])
+            ->withInput();
+    }
+
+    // Simpan tanda tangan yang diunggah atau digambar di canvas.
+    if ($request->hasFile('ttd_pengakhiran')) {
+        $pathTtd = $request
+            ->file('ttd_pengakhiran')
+            ->store('tanda-tangan-pengakhiran', 'local');
+    } else {
+        $canvasData = $data['ttd_canvas'];
+
+        if (!preg_match('/^data:image\/png;base64,/', $canvasData)) {
+            return back()
+                ->withErrors([
+                    'ttd_pengakhiran' => 'Format tanda tangan digital tidak valid.'
+                ])
+                ->withInput();
+        }
+
+        $gambarBase64 = substr(
+            $canvasData,
+            strpos($canvasData, ',') + 1
+        );
+
+        $gambarBinary = base64_decode($gambarBase64, true);
+
+        if ($gambarBinary === false) {
+            return back()
+                ->withErrors([
+                    'ttd_pengakhiran' => 'Data tanda tangan tidak dapat dibaca.'
+                ])
+                ->withInput();
+        }
+
+        $namaFile = 'tanda-tangan-pengakhiran/'
+            . uniqid('ttd_', true)
+            . '.png';
+
+        Storage::disk('local')->put($namaFile, $gambarBinary);
+
+        $pathTtd = $namaFile;
+    }
+
+    // Siapkan data pengajuan pada objek kontrak untuk template PDF.
+    $kontrak->setAttribute(
+        'tanggal_pengajuan_pengakhiran',
+        $data['tanggal_pengajuan_pengakhiran']
+    );
+
+    $kontrak->setAttribute(
+        'alasan_pengakhiran',
+        $data['alasan_pengakhiran']
+    );
+
+    // Ambil tanda tangan sebagai Base64 agar dapat dibaca DomPDF.
+    $isiTtd = Storage::disk('local')->get($pathTtd);
+    $mimeTtd = Storage::disk('local')->mimeType($pathTtd);
+
+    $ttdBase64 = 'data:' . $mimeTtd . ';base64,' . base64_encode($isiTtd);
+
+    // Format tanggal untuk ditampilkan pada surat.
+    $tanggalPengajuan = Carbon::parse(
+        $data['tanggal_pengajuan_pengakhiran']
+    )->translatedFormat('d F Y');
+
+    $tanggalMulaiFormat = $tanggalMulai
+        ? Carbon::parse($tanggalMulai)->translatedFormat('d F Y')
+        : '-';
+
+    $tanggalAkhirFormat = $tanggalAkhir
+        ? Carbon::parse($tanggalAkhir)->translatedFormat('d F Y')
+        : '-';
+
+    // Nomor surat pengajuan.
+    $nomorSurat = 'PG-PKH/'
+        . str_pad($kontrak->id, 4, '0', STR_PAD_LEFT)
+        . '/'
+        . Carbon::parse($data['tanggal_pengajuan_pengakhiran'])->format('Ymd');
+
+    // Identitas pengaju berdasarkan akun yang sedang login.
+    $pengajuNama = $request->user()->name ?? 'Pihak Komersil';
+    $pengajuJabatan = 'Pihak Komersil';
+
+    // Buat PDF berdasarkan template Blade.
+    $pdf = Pdf::loadView(
+        'kontrak.pdf.surat-pengajuan-pengakhiran',
+        [
+            'kontrak' => $kontrak,
+            'nomorSurat' => $nomorSurat,
+            'tanggalPengajuan' => $tanggalPengajuan,
+            'tanggalMulai' => $tanggalMulaiFormat,
+            'tanggalBerakhir' => $tanggalAkhirFormat,
+            'ttdBase64' => $ttdBase64,
+            'pengajuNama' => $pengajuNama,
+            'pengajuJabatan' => $pengajuJabatan,
+        ]
+    )->setPaper('a4', 'portrait');
+
+    // Simpan PDF ke penyimpanan lokal.
+    $namaFilePdf = 'surat-pengajuan-pengakhiran/'
+        . 'Surat_Pengajuan_Pengakhiran_'
+        . $kontrak->id
+        . '.pdf';
+
+    Storage::disk('local')->put(
+        $namaFilePdf,
+        $pdf->output()
+    );
+
+    // Simpan data pengajuan dan lokasi PDF.
+    $kontrak->update([
+        'tanggal_pengajuan_pengakhiran' =>
+            $data['tanggal_pengajuan_pengakhiran'],
+
+        'alasan_pengakhiran' =>
+            $data['alasan_pengakhiran'],
+
+        'ttd_pengakhiran_path' => $pathTtd,
+
+        'surat_pengajuan_pengakhiran_path' => $namaFilePdf,
+
+        'status_pengakhiran' => 'Diajukan',
+    ]);
+
+    AuditLog::catat(
+        'Kontrak',
+        'Pengajuan akhiri kontrak',
+        'Pengajuan akhiri kontrak ' . $kontrak->nomor_kontrak .
+        ' berhasil disimpan pada ' .
+        $data['tanggal_pengajuan_pengakhiran'] .
+        '. Surat PDF berhasil dibuat. Alasan: ' .
+        $data['alasan_pengakhiran'],
+        $kontrak,
+        'warning'
+    );
+
+    return redirect()
+        ->route('kontrak.akhiri.form', $kontrak->id)
+        ->with(
+            'success',
+            'Pengajuan berhasil disimpan dan surat PDF berhasil dibuat.'
+        );
+}
+
+/**
+ * Menyimpan keputusan akhiri kontrak dari Commercial Pusat.
+ */
+public function simpanKeputusanPengakhiran(Request $request, $id)
+{
+    $kontrak = Kontrak::with([
+        'kerjaSama',
+        'tenant',
+        'lokasi'
+    ])->findOrFail($id);
+
+    // Keputusan hanya boleh dicatat setelah pengajuan berhasil.
+    if ($kontrak->status_pengakhiran !== 'Diajukan') {
+        return back()->with(
+            'error',
+            'Keputusan hanya dapat dicatat setelah pengajuan akhiri kontrak berhasil dilakukan.'
+        );
+    }
+
+    // Pastikan kontrak belum pernah diakhiri.
+    if ($kontrak->tanggal_pengakhiran) {
+        return back()->with(
+            'error',
+            'Kontrak ini sudah berakhir.'
+        );
+    }
+
+    $data = $request->validate([
+        'keputusan_pengakhiran' => [
+            'required',
+            'in:Disetujui,Ditolak'
+        ],
+        'tanggal_keputusan_pengakhiran' => [
+            'required',
+            'date',
+            'before_or_equal:today',
+            'after_or_equal:tanggal_pengajuan_pengakhiran'
+        ],
+        'dokumen_keputusan_pengakhiran' => [
+            'required',
+            'file',
+            'mimes:pdf',
+            'max:10240'
+        ],
+        'catatan_keputusan_pengakhiran' => [
+            'nullable',
+            'required_if:keputusan_pengakhiran,Ditolak',
+            'string',
+            'max:5000'
+        ],
+        'password' => [
+            'required',
+            'string'
+        ],
+    ]);
+
+    // Verifikasi password akun yang sedang login.
+    if (!Hash::check($data['password'], $request->user()->password)) {
+        return back()
+            ->withErrors([
+                'password' => 'Password yang dimasukkan tidak sesuai.'
+            ])
+            ->withInput();
+    }
+
+    // Simpan dokumen keputusan resmi Commercial Pusat.
+    $pathDokumen = $request
+        ->file('dokumen_keputusan_pengakhiran')
+        ->store('dokumen-keputusan-pengakhiran', 'local');
+
+    $keputusan = $data['keputusan_pengakhiran'];
+
+    $updateData = [
+        'status_pengakhiran' => $keputusan,
+        'tanggal_keputusan_pengakhiran' =>
+            $data['tanggal_keputusan_pengakhiran'],
+        'dokumen_keputusan_pengakhiran_path' => $pathDokumen,
+        'catatan_keputusan_pengakhiran' =>
+            $keputusan === 'Ditolak'
+                ? $data['catatan_keputusan_pengakhiran']
+                : null,
+        'diputuskan_oleh' => 'Commercial Pusat',
+    ];
+
+    if ($keputusan === 'Disetujui') {
+        // Tanggal keputusan menjadi tanggal efektif kontrak berakhir.
+        $updateData['tanggal_pengakhiran'] =
+            $data['tanggal_keputusan_pengakhiran'];
+
+        $updateData['diakhiri_oleh'] = 'Commercial';
+        $updateData['status'] = 'Nonaktif';
+    }
+
+    // Jika Ditolak, status kontrak tidak diubah.
+    // Dengan demikian, logika status dan masa berlaku yang sudah ada
+    // tetap dipertahankan.
+
+    $kontrak->update($updateData);
+
+    AuditLog::catat(
+        'Kontrak',
+        'Keputusan akhiri kontrak dicatat',
+        'Keputusan Commercial Pusat untuk kontrak ' .
+        $kontrak->nomor_kontrak .
+        ' adalah ' . $keputusan .
+        ' pada tanggal ' .
+        $data['tanggal_keputusan_pengakhiran'] .
+        ($keputusan === 'Ditolak'
+            ? '. Keterangan: ' . $data['catatan_keputusan_pengakhiran']
+            : '. Kontrak dinyatakan Nonaktif.'),
+        $kontrak,
+        $keputusan === 'Disetujui' ? 'warning' : 'info'
+    );
+
+    return redirect()
+        ->route('kontrak.akhiri.form', $kontrak->id)
+        ->with(
+            'success',
+            $keputusan === 'Disetujui'
+                ? 'Keputusan disetujui berhasil dicatat. Kontrak telah menjadi Nonaktif.'
+                : 'Keputusan ditolak berhasil dicatat. Status kontrak tetap seperti sebelumnya.'
+        );
+}
+
+/**
+ * Menyimpan pencatatan pengakhiran kontrak
+ * berdasarkan keputusan Commercial Pusat di luar sistem.
+ */
+public function akhiri(Request $request, $id)
+{
+    $kontrak = Kontrak::with([
+        'kerjaSama',
+        'tenant'
+    ])->findOrFail($id);
+
+    if ($kontrak->tanggal_pengakhiran) {
+        return redirect()
+            ->route('kontrak')
+            ->with('info', 'Pengakhiran kontrak ini sudah tercatat.');
+    }
+
+    if (!$this->sudahUploadFinal($kontrak)) {
+        return redirect()
+            ->route('kontrak')
+            ->with(
+                'error',
+                'Kontrak belum memiliki dokumen final.'
+            );
+    }
+
+    $tanggalMulai = $kontrak->tenant?->tanggal_mulai
+        ?? $kontrak->kerjaSama?->tanggal_mulai;
+
+    $tanggalAkhir = $kontrak->tenant?->tanggal_berakhir
+        ?? $kontrak->kerjaSama?->tanggal_berakhir;
+
+    if (
+        $tanggalAkhir &&
+        Carbon::parse($tanggalAkhir)->lt(now()->startOfDay())
+    ) {
+        return redirect()
+            ->route('kontrak')
+            ->with(
+                'error',
+                'Masa kontrak sudah berakhir. Pengakhiran lebih awal tidak diperlukan.'
+            );
+    }
+
+    $tanggalRule = $tanggalMulai
+        ? 'after_or_equal:' . Carbon::parse($tanggalMulai)->toDateString()
+        : 'date';
+
+    $data = $request->validate([
+        'tanggal_pengakhiran' => [
+            'required',
+            'date',
+            'before_or_equal:today',
+            $tanggalRule
+        ],
+        'alasan_pengakhiran' => [
+            'required',
+            'string',
+            'min:10',
+            'max:5000'
+        ],
+        'dokumen_pengakhiran' => [
+            'required',
+            'file',
+            'mimes:pdf',
+            'max:10240'
+        ],
+    ]);
+
+    // Simpan dokumen keputusan resmi dari Commercial Pusat.
+    $pathDokumen = $request
+        ->file('dokumen_pengakhiran')
+        ->store('dokumen-pengakhiran', 'local');
+
+    $kontrak->update([
+        'tanggal_pengakhiran' => $data['tanggal_pengakhiran'],
+        'alasan_pengakhiran' => $data['alasan_pengakhiran'],
+        'diakhiri_oleh' => 'Commercial',
+        'status' => 'Nonaktif',
+
+        // Status pencatatan di dalam AeroTrack.
+        'status_pengakhiran' => 'Tercatat',
+        'dokumen_pengakhiran_path' => $pathDokumen,
+        'diputuskan_oleh' => 'Commercial Pusat',
+    ]);
+
+    AuditLog::catat(
+        'Kontrak',
+        'Pengakhiran kontrak dicatat',
+        'Kontrak ' . $kontrak->nomor_kontrak .
+        ' dicatat berakhir pada ' .
+        $data['tanggal_pengakhiran'] .
+        '. Alasan: ' . $data['alasan_pengakhiran'],
+        $kontrak,
+        'warning'
+    );
+
+    return redirect()
+        ->route('kontrak')
+        ->with(
+            'success',
+            'Pengakhiran kontrak berhasil dicatat dan dokumen resmi berhasil disimpan.'
+        );
+}
+
     public function formUploadFinal($id)
     {
         $kontrak = Kontrak::with('kerjaSama')->findOrFail($id);
@@ -1547,6 +2128,41 @@ if (!$this->sudahUploadFinal($kontrak)) {
         );
     }
 
+
+/**
+ * Menampilkan dokumen keputusan pengakhiran kontrak.
+ */
+public function dokumenPengakhiran($id)
+{
+    $kontrak = Kontrak::findOrFail($id);
+
+    if (
+        !$kontrak->dokumen_pengakhiran_path ||
+        !Storage::disk('local')->exists($kontrak->dokumen_pengakhiran_path)
+    ) {
+        abort(404, 'Dokumen pengakhiran kontrak tidak ditemukan.');
+    }
+
+    AuditLog::catat(
+        'Kontrak',
+        'Dokumen pengakhiran diakses',
+        'Pengguna mengakses dokumen pengakhiran kontrak ' .
+            $kontrak->nomor_kontrak . '.',
+        $kontrak,
+        'info'
+    );
+
+    return Storage::disk('local')->response(
+        $kontrak->dokumen_pengakhiran_path,
+        basename($kontrak->dokumen_pengakhiran_path),
+        [
+            'Content-Type' => 'application/pdf',
+        ],
+        'inline'
+    );
+}
+
+
     /**
      * Menampilkan halaman upload dokumen kontrak final.
      */
@@ -1741,10 +2357,10 @@ if (!$this->sudahUploadFinal($kontrak)) {
             ->locale('id');
 
         $tanggalMulai = $formatTanggal(
-            $kerjaSama?->tanggal_mulai ?? ($ks['tanggal_mulai'] ?? null)
+            $tenant?->tanggal_mulai ?? $kerjaSama?->tanggal_mulai ?? ($ks['tanggal_mulai'] ?? null)
         );
         $tanggalBerakhir = $formatTanggal(
-            $kerjaSama?->tanggal_berakhir ?? ($ks['tanggal_berakhir'] ?? null)
+            $tenant?->tanggal_berakhir ?? $kerjaSama?->tanggal_berakhir ?? ($ks['tanggal_berakhir'] ?? null)
         );
 
         $alamatMitra = $kontrak->alamat_mitra_snapshot
@@ -2125,12 +2741,14 @@ if (!$this->sudahUploadFinal($kontrak)) {
         $durasiNilai = null;
         $durasiSatuan = null;
 
-        $tanggalMulaiCarbon = $kerjaSama?->tanggal_mulai
-            ? Carbon::parse($kerjaSama->tanggal_mulai)
+        $tanggalMulaiDokumen = $tenant?->tanggal_mulai ?? $kerjaSama?->tanggal_mulai;
+        $tanggalAkhirDokumen = $tenant?->tanggal_berakhir ?? $kerjaSama?->tanggal_berakhir;
+        $tanggalMulaiCarbon = $tanggalMulaiDokumen
+            ? Carbon::parse($tanggalMulaiDokumen)
             : null;
 
-        $tanggalBerakhirCarbon = $kerjaSama?->tanggal_berakhir
-            ? Carbon::parse($kerjaSama->tanggal_berakhir)
+        $tanggalBerakhirCarbon = $tanggalAkhirDokumen
+            ? Carbon::parse($tanggalAkhirDokumen)
             : null;
 
         if (
@@ -2800,11 +3418,11 @@ if (!$this->sudahUploadFinal($kontrak)) {
             $dataUpdate['data_kerja_sama_snapshot'] = [
                 'nomor_kerja_sama' => $kerjaSama->nomor_kerja_sama,
                 'mitra_usaha' => $kerjaSama->mitra_usaha,
-                'brand' => $kerjaSama->brand,
-                'jenis_usaha' => $kerjaSama->jenis_usaha,
-                'bentuk_kerja_sama' => $kerjaSama->bentuk_kerja_sama,
-                'tanggal_mulai' => $kerjaSama->tanggal_mulai,
-                'tanggal_berakhir' => $kerjaSama->tanggal_berakhir,
+                'brand' => $tenant?->brand?->nama_brand ?? $kerjaSama->brand,
+                'jenis_usaha' => $tenant?->jenis_usaha ?? $kerjaSama->jenis_usaha,
+                'bentuk_kerja_sama' => $tenant?->bentuk_kerja_sama ?? $kerjaSama->bentuk_kerja_sama,
+                'tanggal_mulai' => $tenant?->tanggal_mulai ?? $kerjaSama->tanggal_mulai,
+                'tanggal_berakhir' => $tenant?->tanggal_berakhir ?? $kerjaSama->tanggal_berakhir,
             ];
         }
 
@@ -3096,7 +3714,7 @@ return response()->json([
             $hariIni,
             $batasTanggal
         ) {
-            $tanggalBerakhir = $kontrak->kerjaSama?->tanggal_berakhir;
+            $tanggalBerakhir = $kontrak->tenant?->tanggal_berakhir ?? $kontrak->kerjaSama?->tanggal_berakhir;
 
             if (!$tanggalBerakhir) {
                 return false;

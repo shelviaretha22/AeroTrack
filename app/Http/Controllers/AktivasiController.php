@@ -23,14 +23,17 @@ class AktivasiController extends Controller
      */
     public function index(Request $request)
     {
+        
         $semuaData = KerjaSama::with([
             'tenant',
             'lokasi.tenant',
             'aktivasi',
             'kontrakTerbaru',
+            'brands.tenants.lokasi',
         ])
             ->latest()
             ->get();
+
 
         $dataAktivasi = $semuaData;
 

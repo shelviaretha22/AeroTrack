@@ -18,7 +18,7 @@
     <div class="rounded-2xl border border-[#E2EBE9] bg-white p-5">
         <p class="text-sm text-[#8BA5A2]">Kerja Sama</p>
         <p class="mt-1 font-bold text-[#365F65]">
-            {{ $kerjaSama->nama_kerja_sama ?? $kerjaSama->nama ?? 'Kerja Sama #' . $kerjaSama->id }}
+            {{ $kerjaSama->nomor_kerja_sama ?? $kerjaSama->nama_kerja_sama ?? $kerjaSama->nama ?? 'Kerja Sama #' . $kerjaSama->id }}
         </p>
         <p class="mt-2 text-sm text-[#7A9290]">
             Tenant:
@@ -229,7 +229,7 @@
                                 @if ($item->status === 'Kosong' && !$item->tenant_id)
                                     <form
                                         method="POST"
-                                        action="{{ route('lokasi.simpan-pilihan', $kerjaSama) }}"
+                                        action="{{ !empty($perTenantFlow) ? route('tenant.lokasi.simpan', $tenant) : route('lokasi.simpan-pilihan', $kerjaSama) }}"
                                         onsubmit="return confirm('Pilih lokasi {{ $item->kode_ruang }} untuk kerja sama ini?')"
                                     >
                                         @csrf

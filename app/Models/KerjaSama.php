@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Storage;
 class KerjaSama extends Model
 {
     protected $fillable = [
+        'nomor_kerja_sama',
         'mitra_usaha',
         'brand',
         'jenis_usaha',
@@ -36,8 +37,21 @@ class KerjaSama extends Model
         'berita_acara_final_uploaded_at' => 'datetime',
     ];
 
+    /** Relasi baru: satu kerja sama induk memiliki banyak Brand. */
+    public function brands(): HasMany
+    {
+        return $this->hasMany(Brand::class);
+    }
+
+    /** Semua tenant lintas brand pada kerja sama induk. */
+    public function tenants(): HasMany
+    {
+        return $this->hasMany(Tenant::class);
+    }
+
     /**
-     * Satu data Kerja Sama memiliki satu Tenant.
+     * Kompatibilitas modul lama: mengambil tenant pertama.
+     * Modul baru harus menggunakan tenants() atau brands.tenants.
      */
     public function tenant()
     {

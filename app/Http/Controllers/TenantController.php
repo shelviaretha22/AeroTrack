@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Tenant;
+use App\Models\Brand;
 use App\Models\KerjaSama;
 use Illuminate\Http\Request;
 use App\Models\Lokasi;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\TenantReportExport;
@@ -24,7 +27,7 @@ class TenantController extends Controller
         // =====================================================
         // QUERY DASAR KERJA SAMA UNTUK TABEL TENANT
         // =====================================================
-        $query = KerjaSama::query();
+        $query = KerjaSama::with(['brands.tenants.lokasi']);
 
         // SEARCH
         if ($request->filled('search')) {
@@ -33,6 +36,8 @@ class TenantController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->where('mitra_usaha', 'like', '%' . $search . '%')
                     ->orWhere('brand', 'like', '%' . $search . '%')
+                    ->orWhereHas('brands', fn ($b) => $b->where('nama_brand', 'like', '%' . $search . '%'))
+                    ->orWhereHas('tenants', fn ($t) => $t->where('nama_tenant', 'like', '%' . $search . '%'))
                     ->orWhere('jenis_usaha', 'like', '%' . $search . '%')
                     ->orWhere('bentuk_kerja_sama', 'like', '%' . $search . '%')
                     ->orWhere('pic_commercial', 'like', '%' . $search . '%');
@@ -192,39 +197,36 @@ class TenantController extends Controller
      */
     public function create(Request $request)
     {
-        // VALIDASI KERJA SAMA ID
         $request->validate([
-            'kerja_sama_id' => [
-                'required',
-                'integer',
-                'exists:kerja_samas,id',
-            ],
+            'kerja_sama_id' => ['required', 'integer', 'exists:kerja_samas,id'],
+            'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
         ]);
+        $kerjaSama = KerjaSama::with('brands.tenants')->findOrFail($request->kerja_sama_id);
+        $brand = $request->filled('brand_id')
+            ? Brand::where('kerja_sama_id', $kerjaSama->id)->findOrFail($request->brand_id)
+            : null;
+        $slide = $brand ? 2 : 1;
+        return view('tenant.create', compact('kerjaSama', 'brand', 'slide'));
+    }
 
-        // AMBIL DATA KERJA SAMA
-        $kerjaSama = KerjaSama::findOrFail(
-            $request->kerja_sama_id
-        );
-
-        // CEK APAKAH KERJA SAMA SUDAH MEMILIKI TENANT
-        $tenant = Tenant::where(
-            'kerja_sama_id',
-            $kerjaSama->id
-        )->first();
-
-        if ($tenant) {
-            return redirect()
-                ->route('tenant.show', $tenant)
-                ->with(
-                    'info',
-                    'Data Tenant untuk Kerja Sama ini sudah diinput.'
-                );
+    /** Menambahkan Brand ke Kerja Sama Induk. */
+    public function storeBrand(Request $request)
+    {
+        $validated = $request->validate([
+            'kerja_sama_id' => ['required', 'exists:kerja_samas,id'],
+            'nama_brand' => ['required', 'string', 'max:255'],
+            'jenis_usaha' => ['required', 'in:F&B,Retail,Service,Lounge,Duty Free,UMKM'],
+            'keterangan' => ['nullable', 'string'],
+        ]);
+        $ks = KerjaSama::findOrFail($validated['kerja_sama_id']);
+        $exists = Brand::where('kerja_sama_id', $ks->id)
+            ->whereRaw('LOWER(nama_brand) = ?', [mb_strtolower($validated['nama_brand'])])->exists();
+        if ($exists) {
+            return back()->withErrors(['nama_brand' => 'Brand tersebut sudah terdaftar pada mitra usaha ini.'])->withInput();
         }
-
-        return view(
-            'tenant.create',
-            compact('kerjaSama')
-        );
+        Brand::create($validated);
+        return redirect()->route('tenant.create', ['kerja_sama_id' => $ks->id])
+            ->with('success', 'Brand berhasil ditambahkan. Silakan tambahkan tenant pada brand tersebut.');
     }
 
     /**
@@ -233,159 +235,49 @@ class TenantController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'kerja_sama_id' => [
-                'required',
-                'integer',
-                'exists:kerja_samas,id',
-            ],
-
-            'mitra_usaha' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'nama_tenant' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'jenis_usaha' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'bentuk_kerja_sama' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            // INFORMASI KOMERSIAL TENANT
-            'gto' => [
-                'required',
-                'numeric',
-                'min:0',
-            ],
-
-            'revenue_sharing' => [
-                'required',
-                'numeric',
-                'between:0,100',
-            ],
-
-            // LEGALITAS TENANT
-            'npwp' => [
-                'required',
-                'regex:/^[0-9]+$/',
-                'max:30',
-            ],
-
-            'nib' => [
-                'required',
-                'regex:/^[0-9]+$/',
-                'max:30',
-            ],
-
-            'bentuk_badan_usaha' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'alamat_perusahaan' => [
-                'required',
-                'string',
-            ],
-
-            // PIC TENANT
-            'nama_pic' => [
-                'required',
-                'regex:/^[A-Za-zÀ-ÿ\s]+$/',
-                'max:255',
-            ],
-
-            'jabatan_pic' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'no_hp_pic' => [
-                'required',
-                'regex:/^[0-9]+$/',
-                'max:20',
-            ],
-
-            'email_pic' => [
-                'required',
-                'email',
-                'max:255',
-            ],
-        ], [
-            // PESAN VALIDASI KERJA SAMA
-            'kerja_sama_id.required' => 'Data Kerja Sama tidak ditemukan.',
-            'kerja_sama_id.exists' => 'Data Kerja Sama tidak valid.',
-
-            // PESAN VALIDASI INFORMASI KOMERSIAL
-            'gto.required' => 'GTO wajib diisi.',
-            'gto.numeric' => 'GTO harus berupa angka.',
-            'gto.min' => 'GTO tidak boleh bernilai negatif.',
-
-            'revenue_sharing.required' => 'Revenue Sharing wajib diisi.',
-            'revenue_sharing.numeric' => 'Revenue Sharing harus berupa angka.',
-            'revenue_sharing.between' => 'Revenue Sharing harus antara 0 sampai 100.',
-
-            // PESAN VALIDASI LEGALITAS
-            'npwp.required' => 'NPWP wajib diisi.',
-            'npwp.regex' => 'NPWP hanya boleh berisi angka.',
-
-            'nib.required' => 'NIB wajib diisi.',
-            'nib.regex' => 'NIB hanya boleh berisi angka.',
-
-            'bentuk_badan_usaha.required' => 'Bentuk badan usaha wajib dipilih.',
-
-            'alamat_perusahaan.required' => 'Alamat perusahaan/usaha wajib diisi.',
-
-            // PESAN VALIDASI PIC
-            'nama_pic.required' => 'Nama PIC wajib diisi.',
-            'nama_pic.regex' => 'Nama PIC hanya boleh berisi huruf dan spasi.',
-
-            'jabatan_pic.required' => 'Jabatan PIC wajib diisi.',
-
-            'no_hp_pic.required' => 'No. HP wajib diisi.',
-            'no_hp_pic.regex' => 'No. HP hanya boleh berisi angka.',
-
-            'email_pic.required' => 'Email PIC wajib diisi.',
-            'email_pic.email' => 'Format email tidak valid.',
+            'kerja_sama_id' => ['required', 'integer', 'exists:kerja_samas,id'],
+            'brand_id' => ['required', 'integer', 'exists:brands,id'],
+            'nama_tenant' => ['required', 'string', 'max:255'],
+            'tanggal_mulai' => ['required', 'date'],
+            'tanggal_berakhir' => ['required', 'date', 'after_or_equal:tanggal_mulai'],
+            'gto' => ['required', 'numeric', 'min:0'],
+            'revenue_sharing' => ['required', 'numeric', 'between:0,100'],
+            'npwp' => ['required', 'regex:/^[0-9]+$/', 'max:30'],
+            'nib' => ['required', 'regex:/^[0-9]+$/', 'max:30'],
+            'bentuk_badan_usaha' => ['required', 'string', 'max:255'],
+            'alamat_perusahaan' => ['required', 'string'],
+            'nama_pic' => ['required', 'string', 'max:255'],
+            'jabatan_pic' => ['required', 'string', 'max:255'],
+            'no_hp_pic' => ['required', 'regex:/^[0-9]+$/', 'max:20'],
+            'email_pic' => ['required', 'email', 'max:255'],
         ]);
 
-        // CEK APAKAH KERJA SAMA SUDAH MEMILIKI TENANT
-        $existingTenant = Tenant::where(
-            'kerja_sama_id',
-            $validated['kerja_sama_id']
-        )->first();
+        $ks = KerjaSama::findOrFail($validated['kerja_sama_id']);
+        $brand = Brand::where('kerja_sama_id', $ks->id)->findOrFail($validated['brand_id']);
 
-        if ($existingTenant) {
-            return redirect()
-                ->route('tenant.show', $existingTenant)
-                ->with(
-                    'info',
-                    'Data Tenant untuk Kerja Sama ini sudah tersedia.'
-                );
-        }
+        $tenant = DB::transaction(function () use ($validated, $ks, $brand) {
+            return Tenant::create([
+                'kerja_sama_id' => $ks->id,
+                'brand_id' => $brand->id,
+                'tanggal_pengajuan' => now()->toDateString(),
+                'tanggal_mulai' => $validated['tanggal_mulai'],
+                'tanggal_berakhir' => $validated['tanggal_berakhir'],
+                'mitra_usaha' => $ks->mitra_usaha,
+                'nama_tenant' => $validated['nama_tenant'],
+                'jenis_usaha' => $brand->jenis_usaha ?: 'Belum ditentukan',
+                'bentuk_kerja_sama' => 'Revenue Sharing',
+                'gto' => $validated['gto'],
+                'revenue_sharing' => $validated['revenue_sharing'],
+                'npwp' => $validated['npwp'], 'nib' => $validated['nib'],
+                'bentuk_badan_usaha' => $validated['bentuk_badan_usaha'],
+                'alamat_perusahaan' => $validated['alamat_perusahaan'],
+                'nama_pic' => $validated['nama_pic'], 'jabatan_pic' => $validated['jabatan_pic'],
+                'no_hp_pic' => $validated['no_hp_pic'], 'email_pic' => $validated['email_pic'],
+            ]);
+        });
 
-        // SIMPAN DATA TENANT
-        Tenant::create($validated);
-
-        return redirect()
-            ->route('tenant.index')
-            ->with(
-                'success',
-                'Data Tenant berhasil disimpan.'
-            );
+        return redirect()->route('tenant.lokasi.pilih', $tenant->id)
+            ->with('success', 'Data tenant berhasil disimpan. Silakan pilih lokasi untuk tenant ini.');
     }
 
     /**
@@ -404,10 +296,8 @@ class TenantController extends Controller
      */
     public function edit(Tenant $tenant)
     {
-        return view(
-            'tenant.edit',
-            compact('tenant')
-        );
+        $brands = Brand::where('kerja_sama_id', $tenant->kerja_sama_id)->orderBy('nama_brand')->get();
+        return view('tenant.edit', compact('tenant', 'brands'));
     }
 
     /**
@@ -416,6 +306,10 @@ class TenantController extends Controller
     public function update(Request $request, Tenant $tenant)
     {
         $validated = $request->validate([
+            'nama_tenant' => ['required', 'string', 'max:255'],
+            'brand_id' => ['required', 'integer', 'exists:brands,id'],
+            'tanggal_mulai' => ['required', 'date'],
+            'tanggal_berakhir' => ['required', 'date', 'after_or_equal:tanggal_mulai'],
             // INFORMASI KOMERSIAL TENANT
             'gto' => [
                 'required',
@@ -510,6 +404,11 @@ class TenantController extends Controller
             'email_pic.required' => 'Email PIC wajib diisi.',
             'email_pic.email' => 'Format email tidak valid.',
         ]);
+
+        // Brand harus berasal dari Kerja Sama Induk yang sama.
+        $brand = Brand::where('kerja_sama_id', $tenant->kerja_sama_id)->findOrFail($validated['brand_id']);
+        $validated['jenis_usaha'] = $brand->jenis_usaha ?: $tenant->jenis_usaha;
+        $validated['bentuk_kerja_sama'] = 'Revenue Sharing';
 
         // UPDATE DATA TENANT
         $tenant->update($validated);
@@ -533,6 +432,12 @@ class TenantController extends Controller
      */
     public function destroy(Tenant $tenant)
     {
+        $hasContract = DB::table('kontraks')->where('tenant_id', $tenant->id)->exists();
+        if ($hasContract || $tenant->berita_acara_final_path) {
+            return back()->with('error', 'Tenant tidak dapat dihapus karena sudah memiliki Kontrak atau Berita Acara final.');
+        }
+
+        $tenantDraftPath = $tenant->berita_acara_path;
         DB::transaction(function () use ($tenant) {
             Lokasi::where('tenant_id', $tenant->id)->update([
                 'tenant_id' => null,
@@ -541,6 +446,7 @@ class TenantController extends Controller
 
             $tenant->delete();
         });
+        if ($tenantDraftPath && Storage::disk('local')->exists($tenantDraftPath)) Storage::disk('local')->delete($tenantDraftPath);
 
         return redirect()
             ->route('tenant.index')
@@ -691,7 +597,102 @@ class TenantController extends Controller
  * Seluruh ringkasan, grafik, dan tabel menggunakan
  * kumpulan data yang sama.
  */
-private function dataLaporanTenant(Request $request)
+
+    public function showMitra(KerjaSama $kerjaSama)
+    {
+        $kerjaSama->load('brands.tenants.lokasi');
+        return view('tenant.mitra-detail', compact('kerjaSama'));
+    }
+
+    public function showBrand(Brand $brand)
+    {
+        $brand->load('kerjaSama', 'tenants.lokasi');
+        return view('tenant.brand-detail', compact('brand'));
+    }
+
+    public function editBrand(Brand $brand)
+    {
+        return view('tenant.brand-edit', compact('brand'));
+    }
+
+    public function updateBrand(Request $request, Brand $brand)
+    {
+        $data = $request->validate([
+            'nama_brand' => ['required', 'string', 'max:255'],
+            'jenis_usaha' => ['required', 'in:F&B,Retail,Service,Lounge,Duty Free,UMKM'],
+            'keterangan' => ['nullable', 'string'],
+        ]);
+        $brand->update($data);
+        $brand->tenants()->update(['jenis_usaha' => $data['jenis_usaha']]);
+        return redirect()->route('tenant.index')->with('success', 'Data brand berhasil diperbarui.');
+    }
+
+    public function destroyBrand(Brand $brand)
+    {
+        $tenantIds = $brand->tenants()->pluck('id');
+        $hasContract = DB::table('kontraks')->whereIn('tenant_id', $tenantIds)->exists();
+        $hasFinalBa = $brand->tenants()->whereNotNull('berita_acara_final_path')->exists();
+        $hasActivation = DB::table('aktivasis')->where('kerja_sama_id', $brand->kerja_sama_id)->exists();
+        if ($hasContract || $hasFinalBa || $hasActivation) {
+            return back()->with('error', 'Brand tidak dapat dihapus karena salah satu tenant telah memiliki Kontrak atau Berita Acara final.');
+        }
+        $tenantFiles = $brand->tenants()->get(['berita_acara_path', 'berita_acara_final_path']);
+        DB::transaction(function () use ($brand, $tenantIds) {
+            Lokasi::whereIn('tenant_id', $tenantIds)->update(['tenant_id' => null, 'status' => 'Kosong']);
+            $brand->tenants()->delete();
+            $brand->delete();
+        });
+        foreach ($tenantFiles as $fileRecord) {
+            foreach ([$fileRecord->berita_acara_path, $fileRecord->berita_acara_final_path] as $path) {
+                if ($path && Storage::disk('local')->exists($path)) Storage::disk('local')->delete($path);
+            }
+        }
+        return redirect()->route('tenant.index')->with('success', 'Brand dan seluruh tenant yang belum memiliki dokumen final berhasil dihapus.');
+    }
+
+    public function beritaAcaraTenant(Tenant $tenant)
+    {
+        $tenant->load('brand', 'kerjaSama', 'lokasi');
+        if (!$tenant->lokasi) {
+            return redirect()->route('kerja-sama')->with('error', 'Pilih lokasi tenant terlebih dahulu sebelum mengelola Berita Acara.');
+        }
+        {
+            $pdf = Pdf::loadView('tenant.berita-acara-pdf', compact('tenant'))->setPaper('a4', 'portrait');
+            $path = 'berita-acara/tenant-draft/BA-TENANT-' . $tenant->id . '.pdf';
+            Storage::disk('local')->put($path, $pdf->output());
+            $tenant->update(['berita_acara_path' => $path]);
+            $tenant->refresh();
+        }
+        return view('tenant.berita-acara', compact('tenant'));
+    }
+
+    public function lihatDraftBeritaAcaraTenant(Tenant $tenant)
+    {
+        abort_unless($tenant->berita_acara_path && Storage::disk('local')->exists($tenant->berita_acara_path), 404);
+        return Storage::disk('local')->response($tenant->berita_acara_path, basename($tenant->berita_acara_path), ['Content-Type' => 'application/pdf']);
+    }
+
+    public function uploadBeritaAcaraFinal(Request $request, Tenant $tenant)
+    {
+        $request->validate(['berita_acara_final' => ['required', 'file', 'mimes:pdf', 'max:20480']]);
+        $file = $request->file('berita_acara_final');
+        $filename = 'BA-TENANT-' . $tenant->id . '-' . now()->format('YmdHis') . '-' . bin2hex(random_bytes(3)) . '.pdf';
+        $path = $file->storeAs('berita-acara/tenant-final', $filename, 'local');
+        if (!$path) return back()->with('error', 'Dokumen Berita Acara gagal disimpan.');
+        if ($tenant->berita_acara_final_path && Storage::disk('local')->exists($tenant->berita_acara_final_path)) {
+            Storage::disk('local')->delete($tenant->berita_acara_final_path);
+        }
+        $tenant->update(['berita_acara_final_path' => $path, 'berita_acara_final_uploaded_at' => now()]);
+        return redirect()->route('kerja-sama')->with('success', 'Berita Acara final tenant berhasil diunggah.');
+    }
+
+    public function lihatBeritaAcaraFinal(Tenant $tenant)
+    {
+        abort_unless($tenant->berita_acara_final_path && Storage::disk('local')->exists($tenant->berita_acara_final_path), 404);
+        return Storage::disk('local')->response($tenant->berita_acara_final_path, basename($tenant->berita_acara_final_path), ['Content-Type' => 'application/pdf']);
+    }
+
+    private function dataLaporanTenant(Request $request)
 {
     // VALIDASI FILTER
     $validated = $request->validate([

@@ -53,7 +53,7 @@
                             Nomor dibuat otomatis oleh sistem setelah data berhasil disimpan.
                         </p>
                         <p class="text-sm font-semibold text-[#365F65] mt-2">
-                            Contoh format: KS-001
+                            {{ $kerjaSama->nomor_kerja_sama ?? ($nomorKerjaSamaBerikutnya ?? 'Dibuat otomatis') }}
                         </p>
                     </div>
                 </div>
@@ -81,7 +81,7 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div class="grid grid-cols-1 gap-5">
 
                     {{-- MITRA USAHA --}}
                     <div>
@@ -96,131 +96,20 @@
                                class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] placeholder:text-[#A7B9B7] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">
                     </div>
 
-                    {{-- BRAND --}}
-                    <div>
-                        <label for="brand"
-                               class="block text-sm font-semibold text-[#365F65] mb-2">
-                            Brand
-                        </label>
-                        <input type="text" id="brand" name="brand"
-                               value="{{ old('brand') }}"
-                               placeholder="Contoh: ABC Coffee"
-                               class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] placeholder:text-[#A7B9B7] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">
-                    </div>
-
-                    {{-- JENIS USAHA --}}
-                    <div>
-                        <label for="jenis_usaha"
-                               class="block text-sm font-semibold text-[#365F65] mb-2">
-                            Jenis Usaha <span class="text-red-500">*</span>
-                        </label>
-                        <select id="jenis_usaha" name="jenis_usaha" required
-                                class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">
-                            <option value="">Pilih jenis usaha</option>
-                            @foreach (['F&B', 'Retail', 'Service', 'Lounge', 'Duty Free', 'UMKM'] as $jenis)
-                                <option value="{{ $jenis }}"
-                                    {{ old('jenis_usaha') == $jenis ? 'selected' : '' }}>
-                                    {{ $jenis }}
-                                </option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                   {{-- BENTUK KERJA SAMA --}}
-<div>
-    <label for="bentuk_kerja_sama"
-           class="block text-sm font-semibold text-[#365F65] mb-2">
-        Bentuk Kerja Sama
-    </label>
-
-    <div class="relative">
-        <input
-            type="text"
-            id="bentuk_kerja_sama"
-            value="Revenue Sharing"
-            readonly
-            class="w-full rounded-xl border border-[#DCE6E4] bg-gray-100 px-4 py-3 text-sm font-semibold text-[#365F65] outline-none cursor-not-allowed"
-        >
-
-        <input
-            type="hidden"
-            name="bentuk_kerja_sama"
-            value="Revenue Sharing"
-        >
-    </div>
-
-    <p class="mt-1 text-xs text-[#8BA5A2]">
-        Bentuk kerja sama ditetapkan menggunakan skema Revenue Sharing.
-    </p>
-</div>
-                </div>
             </div>
 
-            {{-- INFORMASI PERIODE --}}
+            {{-- INFORMASI TANGGAL PENGAJUAN --}}
             <div class="bg-white rounded-2xl border border-[#DCE6E4] shadow-sm p-6 mb-6">
-
                 <div class="flex items-center gap-3 mb-6">
                     <div class="w-10 h-10 rounded-xl bg-[#E8F0EF] flex items-center justify-center">
-                        <svg class="w-5 h-5 text-[#365F65]"
-                             fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                  stroke-width="2"
-                                  d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-                        </svg>
+                        <svg class="w-5 h-5 text-[#365F65]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                     </div>
-                    <div>
-                        <h2 class="text-base font-bold text-[#365F65]">
-                            Informasi Periode Kerja Sama
-                        </h2>
-                        <p class="text-xs text-[#8BA5A2]">
-                            Tanggal pengajuan dan periode kerja sama.
-                        </p>
-                    </div>
+                    <div><h2 class="text-base font-bold text-[#365F65]">Informasi Periode Kerja Sama</h2><p class="text-xs text-[#8BA5A2]">Tanggal pengajuan kerja sama induk.</p></div>
                 </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-
-                    {{-- TANGGAL PENGAJUAN --}}
-                    <div>
-                        <label for="tanggal_pengajuan"
-                               class="block text-sm font-semibold text-[#365F65] mb-2">
-                            Tanggal Pengajuan
-                        </label>
-                        <input type="date" id="tanggal_pengajuan"
-                               name="tanggal_pengajuan"
-                               value="{{ old('tanggal_pengajuan', now()->format('Y-m-d')) }}"
-                               readonly
-                               class="w-full rounded-xl border border-[#DCE6E4] bg-gray-100 px-4 py-3 text-sm text-[#365F65] outline-none">
-                        <p class="text-xs text-[#8BA5A2] mt-1">
-                            Diisi otomatis sesuai tanggal hari ini.
-                        </p>
-                    </div>
-
-                    {{-- TANGGAL MULAI --}}
-                    <div>
-                        <label for="tanggal_mulai"
-                               class="block text-sm font-semibold text-[#365F65] mb-2">
-                            Tanggal Mulai Kerja Sama
-                        </label>
-                        <input type="date" id="tanggal_mulai"
-                               name="tanggal_mulai"
-                               value="{{ old('tanggal_mulai') }}"
-                               class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">
-                    </div>
-
-                    {{-- TANGGAL BERAKHIR --}}
-                    <div>
-                        <label for="tanggal_berakhir"
-                               class="block text-sm font-semibold text-[#365F65] mb-2">
-                            Tanggal Berakhir Kerja Sama
-                        </label>
-                        <input type="date" id="tanggal_berakhir"
-                               name="tanggal_berakhir"
-                               value="{{ old('tanggal_berakhir') }}"
-                               min="{{ old('tanggal_mulai') }}"
-                               class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">
-                    </div>
-
+                <div class="max-w-xl">
+                    <label for="tanggal_pengajuan" class="block text-sm font-semibold text-[#365F65] mb-2">Tanggal Pengajuan <span class="text-red-500">*</span></label>
+                    <input type="date" id="tanggal_pengajuan" name="tanggal_pengajuan" value="{{ old('tanggal_pengajuan', now()->format('Y-m-d')) }}" max="{{ now()->format('Y-m-d') }}" required class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">
+                    <p class="mt-1 text-xs text-[#8BA5A2]">Tanggal maksimal mengikuti hari ini dan diperbarui otomatis.</p>
                 </div>
             </div>
 
@@ -305,4 +194,16 @@
         </form>
     </div>
 </div>
+
+<script>
+(function () {
+    const input = document.getElementById('tanggal_pengajuan');
+    if (!input) return;
+    const today = new Date();
+    const localToday = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    input.max = localToday;
+    if (input.value && input.value > localToday) input.value = localToday;
+})();
+</script>
+
 @endsection

@@ -1,248 +1,52 @@
-
 @extends('layouts.app')
-@section('page-title', 'Input Tenant')
+@section('page-title', 'Input Data Tenant')
 @section('content')
-    {{-- HEADER HALAMAN --}}
-    <div style="margin-bottom: 28px;">
-        <div style="display: flex; align-items: center; gap: 12px;">
-            <a href="{{ route('tenant.index') }}" title="Kembali ke Tenant"
-               style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 12px; border: 1px solid #DCE6E4; background: #FFFFFF; color: #527D82; text-decoration: none;">
-                <svg xmlns="http://www.w3.org/2000/svg" style="width: 16px; height: 16px;" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 12H5"/>
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l-7-7 7-7"/>
-                </svg>
-            </a>
-            <div>
-                <h2 style="margin: 0; font-size: 24px; line-height: 1.3; font-weight: 700; color: #365F65;">Input Data Tenant</h2>
-                <p style="margin: 6px 0 0; font-size: 14px; font-weight: 400; color: #8BA5A2;">Lengkapi informasi tenant berdasarkan data kerja sama yang telah dibuat.</p>
-            </div>
-        </div>
+<div class="mx-auto max-w-7xl space-y-5">
+    <div><h1 class="text-2xl font-bold text-[#365F65]">Input Data Tenant</h1><p class="mt-1 text-sm text-[#8BA5A2]">Kelola data brand dan tenant untuk mitra usaha pada kerja sama ini.</p></div>
+    <div class="grid grid-cols-1 gap-3 rounded-2xl border border-[#DCE6E4] bg-white p-5 md:grid-cols-4">
+        <div><div class="text-xs text-[#8BA5A2]">Nomor Kerja Sama</div><div class="mt-1 font-bold text-[#365F65]">{{ $kerjaSama->nomor_kerja_sama }}</div></div>
+        <div><div class="text-xs text-[#8BA5A2]">Mitra Usaha</div><div class="mt-1 font-bold text-[#365F65]">{{ $kerjaSama->mitra_usaha }}</div></div>
+        <div><div class="text-xs text-[#8BA5A2]">Tanggal Pengajuan</div><div class="mt-1 font-bold text-[#365F65]">{{ optional($kerjaSama->tanggal_pengajuan)->format('d/m/Y') ?: '-' }}</div></div>
+        <div><div class="text-xs text-[#8BA5A2]">Status Kerja Sama</div><div class="mt-1"><span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{{ $kerjaSama->status }}</span></div></div>
+    </div>
+    <div class="grid grid-cols-2 overflow-hidden rounded-xl border border-[#DCE6E4] bg-white">
+        <a href="{{ route('tenant.create',['kerja_sama_id'=>$kerjaSama->id]) }}" class="p-4 text-center {{ $slide === 1 ? 'bg-[#DDF0EC] font-bold text-[#245F59]' : 'text-[#78918E]' }}">1 &nbsp; Data Brand</a>
+        @if($brand)
+            <a href="{{ route('tenant.create',['kerja_sama_id'=>$kerjaSama->id,'brand_id'=>$brand->id]) }}" class="p-4 text-center {{ $slide === 2 ? 'bg-[#DDF0EC] font-bold text-[#245F59]' : 'text-[#78918E]' }}">2 &nbsp; Data Tenant</a>
+        @else
+            <div aria-disabled="true" class="cursor-not-allowed p-4 text-center text-[#B1BFBD]">2 &nbsp; Data Tenant</div>
+        @endif
     </div>
 
-    {{-- FORM --}}
-    <form action="{{ route('tenant.store') }}" method="POST">
-        @csrf
-        <input type="hidden" name="kerja_sama_id" value="{{ $kerjaSama->id }}">
-        <input type="hidden" name="mitra_usaha" value="{{ $kerjaSama->mitra_usaha }}">
-        <input type="hidden" name="nama_tenant" value="{{ $kerjaSama->brand }}">
-        <input type="hidden" name="jenis_usaha" value="{{ $kerjaSama->jenis_usaha }}">
-        <input type="hidden" name="bentuk_kerja_sama" value="{{ $kerjaSama->bentuk_kerja_sama }}">
+    @if(session('success'))<div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{{ session('success') }}</div>@endif
+    @if($errors->any())<div class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">@foreach($errors->all() as $e)<div>{{ $e }}</div>@endforeach</div>@endif
 
-        {{-- INFORMASI KERJA SAMA --}}
-        <div style="margin-bottom: 24px; overflow: hidden; border-radius: 18px; border: 1px solid #DCE6E4; background: #FFFFFF; box-shadow: 0 4px 14px rgba(54, 95, 101, 0.05);">
-            <div style="padding: 24px 36px; border-bottom: 1px solid #E4EBE9;">
-                <h3 style="margin: 0; font-size: 18px; line-height: 1.4; font-weight: 700; color: #365F65;">Informasi Kerja Sama</h3>
-                <p style="margin: 6px 0 0; font-size: 14px; font-weight: 400; color: #8BA5A2;">Informasi berikut diambil otomatis dari data Kerja Sama.</p>
+    @if($slide === 1)
+        <section class="rounded-2xl border border-[#DCE6E4] bg-white p-5 shadow-sm md:p-6">
+            <div class="mb-5"><h2 class="text-xl font-bold text-[#365F65]">Data Brand</h2><p class="mt-1 text-sm text-[#8BA5A2]">Daftar brand yang telah terdaftar untuk mitra usaha {{ $kerjaSama->mitra_usaha }}.</p></div>
+            <div class="overflow-x-auto"><table class="w-full min-w-[850px] text-left text-sm"><thead class="bg-[#F3F6F5] text-[#527D82]"><tr><th class="p-3">No.</th><th class="p-3">Brand</th><th class="p-3">Jenis Usaha</th><th class="p-3">Jumlah Tenant</th><th class="p-3">Tenant</th><th class="p-3">Keterangan</th><th class="p-3">Aksi</th></tr></thead><tbody class="divide-y divide-[#E8EFED]">
+                @forelse($kerjaSama->brands as $i=>$brand)
+                    <tr><td class="p-3">{{ $i+1 }}</td><td class="p-3 font-semibold text-[#365F65]">{{ $brand->nama_brand }}</td><td class="p-3">{{ $brand->jenis_usaha }}</td><td class="p-3">{{ $brand->tenants->count() }}</td><td class="p-3"><div class="flex flex-col gap-1">@forelse($brand->tenants as $tenant)<div class="flex items-center justify-between gap-2"><span class="text-[#527D82]">{{ $tenant->nama_tenant }}</span><a href="{{ route('tenant.edit',$tenant) }}" title="Edit Tenant" class="text-amber-600">✎</a></div>@empty<span class="text-xs text-[#9AAEAB]">Belum ada tenant</span>@endforelse</div></td><td class="p-3">{{ $brand->keterangan ?: '-' }}</td><td class="p-3"><div class="flex flex-wrap items-center gap-2"><a href="{{ route('tenant.brand.show',$brand) }}" title="Detail Brand" class="text-[#28747A]"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75 6.75-9.75 6.75S2.25 12 2.25 12z"/><circle cx="12" cy="12" r="2.5"/></svg></a><a href="{{ route('tenant.brand.edit',$brand) }}" title="Edit Brand" class="text-amber-600"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z"/></svg></a><form method="POST" action="{{ route('tenant.brand.destroy',$brand) }}" onsubmit="return confirm('Hapus brand beserta seluruh tenant di dalamnya? Penghapusan ditolak jika ada kontrak atau BA final.')">@csrf @method('DELETE')<button title="Hapus Brand" class="text-red-500"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H5L5 6"/></svg></button></form><a href="{{ route('tenant.create',['kerja_sama_id'=>$kerjaSama->id,'brand_id'=>$brand->id]) }}" class="whitespace-nowrap rounded-lg border border-[#DCE6E4] px-3 py-2 text-xs font-semibold text-[#365F65]">+ Tambah Tenant</a></div></td></tr>
+                @empty<tr><td colspan="7" class="p-8 text-center text-sm text-[#8BA5A2]">Belum ada brand yang ditambahkan.</td></tr>@endforelse
+            </tbody></table></div>
+            <div class="mt-7 border-t border-[#E8EFED] pt-6"><h3 class="text-lg font-bold text-[#365F65]">Tambah Brand Baru</h3><p class="mb-5 mt-1 text-sm text-[#8BA5A2]">Tambahkan data brand baru untuk mitra usaha ini.</p>
+                <form method="POST" action="{{ route('tenant.brand.store') }}" class="space-y-4">@csrf<input type="hidden" name="kerja_sama_id" value="{{ $kerjaSama->id }}"><div class="grid grid-cols-1 gap-4 md:grid-cols-2"><div><label class="mb-2 block text-sm font-semibold text-[#365F65]">Nama Brand *</label><input required name="nama_brand" value="{{ old('nama_brand') }}" placeholder="Contoh: Roti O" class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm"></div><div><label class="mb-2 block text-sm font-semibold text-[#365F65]">Jenis Usaha *</label><select required name="jenis_usaha" class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm"><option value="">Pilih jenis usaha</option>@foreach(['F&B','Retail','Service','Lounge','Duty Free','UMKM'] as $jenis)<option value="{{ $jenis }}" @selected(old('jenis_usaha')===$jenis)>{{ $jenis }}</option>@endforeach</select></div></div><div><label class="mb-2 block text-sm font-semibold text-[#365F65]">Keterangan</label><textarea name="keterangan" rows="3" placeholder="Tambahkan keterangan brand (opsional)..." class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm">{{ old('keterangan') }}</textarea></div><div class="flex justify-end gap-3"><a href="{{ route('tenant.index') }}" class="rounded-xl border border-[#DCE6E4] px-5 py-3 text-sm font-semibold text-[#527D82]">Batal</a><button class="rounded-xl bg-[#365F65] px-6 py-3 text-sm font-semibold text-white">Simpan Brand</button></div></form>
             </div>
-            <div style="padding: 8px 36px 16px;">
-                <div style="display: grid; grid-template-columns: 220px 1fr; gap: 24px; padding: 20px 0; border-bottom: 1px solid #EEF2F1;">
-                    <div style="font-size: 14px; font-weight: 600; color: #527D82;">Mitra Usaha</div>
-                    <div style="font-size: 15px; font-weight: 400; color: #365F65;">{{ $kerjaSama->mitra_usaha ?: '-' }}</div>
-                </div>
-                <div style="display: grid; grid-template-columns: 220px 1fr; gap: 24px; padding: 20px 0; border-bottom: 1px solid #EEF2F1;">
-                    <div style="font-size: 14px; font-weight: 600; color: #527D82;">Nama Brand/Tenant</div>
-                    <div style="font-size: 15px; font-weight: 400; color: #365F65;">{{ $kerjaSama->brand ?: '-' }}</div>
-                </div>
-                <div style="display: grid; grid-template-columns: 220px 1fr; gap: 24px; padding: 20px 0; border-bottom: 1px solid #EEF2F1;">
-                    <div style="font-size: 14px; font-weight: 600; color: #527D82;">Jenis Usaha</div>
-                    <div style="font-size: 15px; font-weight: 400; color: #365F65;">{{ $kerjaSama->jenis_usaha ?: '-' }}</div>
-                </div>
-                <div style="display: grid; grid-template-columns: 220px 1fr; gap: 24px; padding: 20px 0; border-bottom: 1px solid #EEF2F1;">
-                    <div style="font-size: 14px; font-weight: 600; color: #527D82;">Bentuk Kerja Sama</div>
-                    <div style="font-size: 15px; font-weight: 400; color: #365F65;">{{ $kerjaSama->bentuk_kerja_sama ?: '-' }}</div>
-                </div>
-                <div style="display: grid; grid-template-columns: 220px 1fr; gap: 24px; padding: 20px 0;">
-                    <div style="font-size: 14px; font-weight: 600; color: #527D82;">PIC Commercial</div>
-                    <div style="font-size: 15px; font-weight: 400; color: #365F65;">{{ $kerjaSama->pic_commercial ?: '-' }}</div>
-                </div>
-            </div>
-        </div>
-
-        {{-- INFORMASI KOMERSIAL TENANT --}}
-        <div style="margin-bottom: 24px; overflow: hidden; border-radius: 18px; border: 1px solid #DCE6E4; background: #FFFFFF; box-shadow: 0 4px 14px rgba(54, 95, 101, 0.05);">
-            <div style="padding: 24px 36px; border-bottom: 1px solid #E4EBE9;">
-                <h3 style="margin: 0; font-size: 18px; line-height: 1.4; font-weight: 700; color: #365F65;">Informasi Komersial Tenant</h3>
-                <p style="margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: #8BA5A2;">
-                    Masukkan nilai minimum omzet bulanan dan persentase revenue sharing sesuai kesepakatan kerja sama.
-                </p>
-            </div>
-
-            <div style="padding: 28px 36px 32px;">
-                {{-- GTO --}}
-                <div style="margin-bottom: 24px;">
-                    <label for="gto" style="display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #527D82;">
-                        GTO (Guaranteed Turnover) <span style="color: #B96B60;">*</span>
-                    </label>
-                    <div style="position: relative;">
-                        <span style="position: absolute; left: 22px; top: 50%; transform: translateY(-50%); color: #527D82; font-size: 15px;">Rp</span>
-                        <input type="number" id="gto" name="gto" value="{{ old('gto') }}" min="0" step="0.01" required placeholder="Contoh: 20000000"
-                               style="display: block; width: 100%; height: 56px; box-sizing: border-box; padding: 0 22px 0 52px; border: 1px solid #DCE6E4; border-radius: 14px; background: #F7F9F8; color: #365F65; font-family: inherit; font-size: 15px; outline: none;">
-                    </div>
-                    <p style="margin: 7px 0 0; color: #8BA5A2; font-size: 13px; line-height: 1.5;">Nilai minimum omzet yang disepakati untuk setiap bulan.</p>
-                    @error('gto')
-                        <p style="margin: 7px 0 0; color: #B96B60; font-size: 13px;">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                {{-- REVENUE SHARING --}}
-                <div>
-                    <label for="revenue_sharing" style="display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #527D82;">
-                        Revenue Sharing <span style="color: #B96B60;">*</span>
-                    </label>
-                    <div style="position: relative;">
-                        <input type="number" id="revenue_sharing" name="revenue_sharing" value="{{ old('revenue_sharing') }}" min="0" max="100" step="0.01" required placeholder="Contoh: 10"
-                               style="display: block; width: 100%; height: 56px; box-sizing: border-box; padding: 0 52px 0 22px; border: 1px solid #DCE6E4; border-radius: 14px; background: #F7F9F8; color: #365F65; font-family: inherit; font-size: 15px; outline: none;">
-                        <span style="position: absolute; right: 22px; top: 50%; transform: translateY(-50%); color: #527D82; font-size: 15px;">%</span>
-                    </div>
-                    <p style="margin: 7px 0 0; color: #8BA5A2; font-size: 13px; line-height: 1.5;">Persentase bagi hasil sesuai kesepakatan mitra dan AP/Komersil.</p>
-                    @error('revenue_sharing')
-                        <p style="margin: 7px 0 0; color: #B96B60; font-size: 13px;">{{ $message }}</p>
-                    @enderror
-                </div>
-            </div>
-        </div>
-
-        {{-- INFORMASI LEGALITAS TENANT --}}
-        <div style="margin-bottom: 24px; overflow: hidden; border-radius: 18px; border: 1px solid #DCE6E4; background: #FFFFFF; box-shadow: 0 4px 14px rgba(54, 95, 101, 0.05);">
-            <div style="padding: 24px 36px; border-bottom: 1px solid #E4EBE9;">
-                <h3 style="margin: 0; font-size: 18px; line-height: 1.4; font-weight: 700; color: #365F65;">Informasi Legalitas Tenant</h3>
-                <p style="margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: #8BA5A2;">Masukkan informasi legalitas perusahaan atau usaha tenant.</p>
-            </div>
-
-            <div style="padding: 28px 36px 32px;">
-                {{-- NPWP --}}
-                <div style="margin-bottom: 24px;">
-                    <label for="npwp" style="display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #527D82;">
-                        NPWP <span style="color: #B96B60;">*</span>
-                    </label>
-                    <input type="text" id="npwp" name="npwp" value="{{ old('npwp') }}" placeholder="Masukkan nomor NPWP" inputmode="numeric" autocomplete="off" required
-                           style="display: block; width: 100%; height: 56px; box-sizing: border-box; padding: 0 22px; border: 1px solid #DCE6E4; border-radius: 14px; background: #F7F9F8; color: #365F65; font-family: inherit; font-size: 15px; outline: none;">
-                    @error('npwp')
-                        <p style="margin: 7px 0 0; color: #B96B60; font-size: 13px;">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                {{-- NIB --}}
-                <div style="margin-bottom: 24px;">
-                    <label for="nib" style="display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #527D82;">
-                        NIB <span style="color: #B96B60;">*</span>
-                    </label>
-                    <input type="text" id="nib" name="nib" value="{{ old('nib') }}" placeholder="Masukkan nomor NIB" inputmode="numeric" autocomplete="off" required
-                           style="display: block; width: 100%; height: 56px; box-sizing: border-box; padding: 0 22px; border: 1px solid #DCE6E4; border-radius: 14px; background: #F7F9F8; color: #365F65; font-family: inherit; font-size: 15px; outline: none;">
-                    @error('nib')
-                        <p style="margin: 7px 0 0; color: #B96B60; font-size: 13px;">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                {{-- BENTUK BADAN USAHA --}}
-                <div style="margin-bottom: 24px;">
-                    <label for="bentuk_badan_usaha" style="display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #527D82;">
-                        Bentuk Badan Usaha <span style="color: #B96B60;">*</span>
-                    </label>
-                    <div style="position: relative;">
-                        <select id="bentuk_badan_usaha" name="bentuk_badan_usaha" required
-                                style="display: block; width: 100%; height: 56px; box-sizing: border-box; padding: 0 52px 0 22px; border: 1px solid #DCE6E4; border-radius: 14px; background: #F7F9F8; color: #365F65; font-family: inherit; font-size: 15px; outline: none; appearance: none; -webkit-appearance: none; -moz-appearance: none; cursor: pointer;">
-                            <option value="">Pilih bentuk badan usaha</option>
-                            <option value="PT" {{ old('bentuk_badan_usaha') == 'PT' ? 'selected' : '' }}>Perseroan Terbatas (PT)</option>
-                            <option value="CV" {{ old('bentuk_badan_usaha') == 'CV' ? 'selected' : '' }}>Commanditaire Vennootschap (CV)</option>
-                            <option value="Firma" {{ old('bentuk_badan_usaha') == 'Firma' ? 'selected' : '' }}>Firma</option>
-                            <option value="Koperasi" {{ old('bentuk_badan_usaha') == 'Koperasi' ? 'selected' : '' }}>Koperasi</option>
-                            <option value="Perorangan" {{ old('bentuk_badan_usaha') == 'Perorangan' ? 'selected' : '' }}>Usaha Perorangan</option>
-                            <option value="Lainnya" {{ old('bentuk_badan_usaha') == 'Lainnya' ? 'selected' : '' }}>Lainnya</option>
-                        </select>
-                        <span style="position: absolute; top: 50%; right: 20px; transform: translateY(-50%); pointer-events: none; color: #527D82; font-size: 15px;">▼</span>
-                    </div>
-                    @error('bentuk_badan_usaha')
-                        <p style="margin: 7px 0 0; color: #B96B60; font-size: 13px;">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                {{-- ALAMAT PERUSAHAAN / USAHA --}}
-                <div>
-                    <label for="alamat_perusahaan" style="display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #527D82;">
-                        Alamat Perusahaan/Usaha <span style="color: #B96B60;">*</span>
-                    </label>
-                    <textarea id="alamat_perusahaan" name="alamat_perusahaan" rows="4" required placeholder="Masukkan alamat perusahaan atau usaha"
-                              style="display: block; width: 100%; min-height: 120px; box-sizing: border-box; padding: 17px 22px; border: 1px solid #DCE6E4; border-radius: 14px; background: #F7F9F8; color: #365F65; font-family: inherit; font-size: 15px; line-height: 1.6; outline: none; resize: vertical;">{{ old('alamat_perusahaan') }}</textarea>
-                    @error('alamat_perusahaan')
-                        <p style="margin: 7px 0 0; color: #B96B60; font-size: 13px;">{{ $message }}</p>
-                    @enderror
-                </div>
-            </div>
-        </div>
-
-        {{-- INFORMASI PIC TENANT --}}
-        <div style="margin-bottom: 24px; overflow: hidden; border-radius: 18px; border: 1px solid #DCE6E4; background: #FFFFFF; box-shadow: 0 4px 14px rgba(54, 95, 101, 0.05);">
-            <div style="padding: 24px 36px; border-bottom: 1px solid #E4EBE9;">
-                <h3 style="margin: 0; font-size: 18px; line-height: 1.4; font-weight: 700; color: #365F65;">Informasi PIC Tenant</h3>
-                <p style="margin: 6px 0 0; font-size: 14px; line-height: 1.5; font-weight: 400; color: #8BA5A2;">Masukkan informasi PIC yang bertanggung jawab dari pihak tenant.</p>
-            </div>
-
-            <div style="padding: 28px 36px 32px;">
-                {{-- NAMA PIC --}}
-                <div style="margin-bottom: 24px;">
-                    <label for="nama_pic" style="display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #527D82;">
-                        Nama PIC <span style="color: #B96B60;">*</span>
-                    </label>
-                    <input type="text" id="nama_pic" name="nama_pic" value="{{ old('nama_pic') }}" placeholder="Masukkan nama PIC tenant" autocomplete="off" required
-                           style="display: block; width: 100%; height: 56px; box-sizing: border-box; padding: 0 22px; border: 1px solid #DCE6E4; border-radius: 14px; background: #F7F9F8; color: #365F65; font-family: inherit; font-size: 15px; outline: none;">
-                    @error('nama_pic')
-                        <p style="margin: 7px 0 0; color: #B96B60; font-size: 13px;">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                {{-- JABATAN --}}
-                <div style="margin-bottom: 24px;">
-                    <label for="jabatan_pic" style="display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #527D82;">
-                        Jabatan <span style="color: #B96B60;">*</span>
-                    </label>
-                    <input type="text" id="jabatan_pic" name="jabatan_pic" value="{{ old('jabatan_pic') }}" placeholder="Masukkan jabatan PIC" autocomplete="off" required
-                           style="display: block; width: 100%; height: 56px; box-sizing: border-box; padding: 0 22px; border: 1px solid #DCE6E4; border-radius: 14px; background: #F7F9F8; color: #365F65; font-family: inherit; font-size: 15px; outline: none;">
-                    @error('jabatan_pic')
-                        <p style="margin: 7px 0 0; color: #B96B60; font-size: 13px;">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                {{-- NO. HP --}}
-                <div style="margin-bottom: 24px;">
-                    <label for="no_hp_pic" style="display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #527D82;">
-                        No. HP <span style="color: #B96B60;">*</span>
-                    </label>
-                    <input type="text" id="no_hp_pic" name="no_hp_pic" value="{{ old('no_hp_pic') }}" placeholder="Masukkan nomor HP PIC" inputmode="numeric" autocomplete="off" required
-                           style="display: block; width: 100%; height: 56px; box-sizing: border-box; padding: 0 22px; border: 1px solid #DCE6E4; border-radius: 14px; background: #F7F9F8; color: #365F65; font-family: inherit; font-size: 15px; outline: none;">
-                    @error('no_hp_pic')
-                        <p style="margin: 7px 0 0; color: #B96B60; font-size: 13px;">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                {{-- EMAIL --}}
-                <div>
-                    <label for="email_pic" style="display: block; margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #527D82;">
-                        Email <span style="color: #B96B60;">*</span>
-                    </label>
-                    <input type="email" id="email_pic" name="email_pic" value="{{ old('email_pic') }}" placeholder="Masukkan email PIC" autocomplete="email" required
-                           style="display: block; width: 100%; height: 56px; box-sizing: border-box; padding: 0 22px; border: 1px solid #DCE6E4; border-radius: 14px; background: #F7F9F8; color: #365F65; font-family: inherit; font-size: 15px; outline: none;">
-                    @error('email_pic')
-                        <p style="margin: 7px 0 0; color: #B96B60; font-size: 13px;">{{ $message }}</p>
-                    @enderror
-                </div>
-            </div>
-        </div>
-
-        {{-- TOMBOL AKSI --}}
-        <div style="display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding-bottom: 8px;" class="flex-col-reverse sm:flex-row">
-            <a href="{{ route('tenant.index') }}"
-               style="display: inline-flex; align-items: center; justify-content: center; height: 48px; padding: 0 24px; border-radius: 12px; border: 1px solid #DCE6E4; background: #FFFFFF; color: #527D82; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer;">
-                Batal
-            </a>
-
-            <button type="submit"
-                    style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 22px; border: none; border-radius: 12px; background: #527D82; color: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer;">
-                <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M5 12l4 4L19 6"/>
-                </svg>
-                Simpan Data Tenant
-            </button>
-        </div>
-    </form>
+        </section>
+    @else
+        <section class="rounded-2xl border border-[#DCE6E4] bg-white p-5 shadow-sm md:p-6">
+            <div class="mb-5"><h2 class="text-xl font-bold text-[#365F65]">Informasi Kerja Sama</h2><p class="mt-1 text-sm text-[#8BA5A2]">Informasi induk dan brand terkait.</p></div>
+            <form method="POST" action="{{ route('tenant.store') }}" class="space-y-5">@csrf
+                <input type="hidden" name="kerja_sama_id" value="{{ $kerjaSama->id }}">
+                <div class="grid grid-cols-1 gap-4 rounded-xl bg-[#F7FAF9] p-4 md:grid-cols-2"><div><label class="mb-1 block text-xs text-[#8BA5A2]">Mitra Usaha</label><input readonly value="{{ $kerjaSama->mitra_usaha }}" class="w-full rounded-lg border border-[#DCE6E4] bg-slate-100 px-3 py-2 text-sm"></div><div><label class="mb-1 block text-xs text-[#8BA5A2]">Brand *</label><select required name="brand_id" class="w-full rounded-lg border border-[#DCE6E4] bg-white px-3 py-2 text-sm">@foreach($kerjaSama->brands as $itemBrand)<option value="{{ $itemBrand->id }}" @selected($itemBrand->id === $brand->id)>{{ $itemBrand->nama_brand }}</option>@endforeach</select></div><div><label class="mb-1 block text-xs text-[#8BA5A2]">Nomor Kerja Sama</label><input readonly value="{{ $kerjaSama->nomor_kerja_sama }}" class="w-full rounded-lg border border-[#DCE6E4] bg-slate-100 px-3 py-2 text-sm"></div><div><label class="mb-1 block text-xs text-[#8BA5A2]">Tanggal Pengajuan</label><input readonly value="{{ now()->format('d/m/Y') }}" class="w-full rounded-lg border border-[#DCE6E4] bg-slate-100 px-3 py-2 text-sm"><p class="mt-1 text-xs text-[#8BA5A2]">Diisi otomatis oleh server saat data disimpan.</p></div></div>
+                <div><h3 class="mb-3 font-bold text-[#365F65]">Informasi Tenant</h3><label class="mb-2 block text-sm font-semibold text-[#365F65]">Nama Tenant *</label><input required name="nama_tenant" value="{{ old('nama_tenant') }}" placeholder="Contoh: Roti O T1" class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm"></div>
+                <div><h3 class="mb-3 font-bold text-[#365F65]">Informasi Periode Kerja Sama</h3><div class="grid grid-cols-1 gap-4 md:grid-cols-2"><div><label class="mb-2 block text-sm font-semibold text-[#365F65]">Tanggal Mulai Kerja Sama *</label><input required type="date" name="tanggal_mulai" value="{{ old('tanggal_mulai') }}" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"></div><div><label class="mb-2 block text-sm font-semibold text-[#365F65]">Tanggal Akhir Kerja Sama *</label><input required type="date" name="tanggal_berakhir" min="{{ old('tanggal_mulai') }}" value="{{ old('tanggal_berakhir') }}" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"></div></div></div>
+                <div><h3 class="mb-3 font-bold text-[#365F65]">Informasi Komersial Tenant</h3><div class="grid grid-cols-1 gap-4 md:grid-cols-3"><div><label class="mb-2 block text-sm font-semibold text-[#365F65]">GTO (Guaranteed Turnover) *</label><input required type="number" min="0" step="0.01" name="gto" value="{{ old('gto') }}" placeholder="Contoh: 20000000" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"></div><div><label class="mb-2 block text-sm font-semibold text-[#365F65]">Revenue Sharing *</label><input required type="number" min="0" max="100" step="0.01" name="revenue_sharing" value="{{ old('revenue_sharing') }}" placeholder="Contoh: 10" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"></div><div><label class="mb-2 block text-sm font-semibold text-[#365F65]">Bentuk Kerja Sama</label><input readonly value="Revenue Sharing" class="w-full rounded-xl border border-[#DCE6E4] bg-slate-100 px-4 py-3 text-sm"></div></div></div>
+                <div class="grid grid-cols-1 gap-5 lg:grid-cols-2"><div class="space-y-3"><h3 class="font-bold text-[#365F65]">Informasi Legalitas Tenant</h3><div><label class="mb-1 block text-sm text-[#527D82]">NPWP *</label><input required name="npwp" inputmode="numeric" value="{{ old('npwp') }}" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"></div><div><label class="mb-1 block text-sm text-[#527D82]">NIB *</label><input required name="nib" inputmode="numeric" value="{{ old('nib') }}" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"></div><div><label class="mb-1 block text-sm text-[#527D82]">Bentuk Badan Usaha *</label><select required name="bentuk_badan_usaha" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"><option value="">Pilih bentuk badan usaha</option>@foreach(['PT','CV','Firma','Koperasi','Perorangan','Lainnya'] as $b)<option value="{{ $b }}">{{ $b }}</option>@endforeach</select></div><div><label class="mb-1 block text-sm text-[#527D82]">Alamat Perusahaan/Usaha *</label><textarea required name="alamat_perusahaan" rows="3" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm">{{ old('alamat_perusahaan') }}</textarea></div></div>
+                <div class="space-y-3"><h3 class="font-bold text-[#365F65]">Informasi PIC Tenant</h3><div><label class="mb-1 block text-sm text-[#527D82]">Nama PIC *</label><input required name="nama_pic" value="{{ old('nama_pic') }}" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"></div><div><label class="mb-1 block text-sm text-[#527D82]">Jabatan *</label><input required name="jabatan_pic" value="{{ old('jabatan_pic') }}" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"></div><div><label class="mb-1 block text-sm text-[#527D82]">No. HP *</label><input required name="no_hp_pic" inputmode="numeric" value="{{ old('no_hp_pic') }}" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"></div><div><label class="mb-1 block text-sm text-[#527D82]">Email *</label><input required type="email" name="email_pic" value="{{ old('email_pic') }}" class="w-full rounded-xl border border-[#DCE6E4] px-4 py-3 text-sm"></div></div></div>
+                <div class="flex justify-end gap-3 border-t border-[#E8EFED] pt-5"><a href="{{ route('tenant.create',['kerja_sama_id'=>$kerjaSama->id]) }}" class="rounded-xl border border-[#DCE6E4] px-5 py-3 text-sm font-semibold text-[#527D82]">Kembali ke Data Brand</a><button class="rounded-xl bg-[#365F65] px-6 py-3 text-sm font-semibold text-white">Simpan Tenant &amp; Lanjut Pilih Lokasi</button></div>
+            </form>
+        </section>
+    @endif
+</div>
 @endsection
