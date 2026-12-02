@@ -3,207 +3,218 @@
 @section('page-title', 'Input Data Kerja Sama')
 
 @section('content')
-<div class="py-2">
-    <div class="max-w-6xl mx-auto">
+@php
+    $inputClass = 'w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] placeholder:text-[#A7B9B7] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition';
+    $tenantAwal = old('tenants', [['nama' => '', 'jenis_usaha' => '', 'keterangan' => '']]);
+    $tenantAwal = collect($tenantAwal)->map(fn ($t) => [
+        'nama' => $t['nama'] ?? '',
+        'jenis_usaha' => $t['jenis_usaha'] ?? '',
+        'keterangan' => $t['keterangan'] ?? '',
+    ])->values();
+    $terpilihAwal = old('kerja_sama_id')
+        ? $mitraList->firstWhere('id', (int) old('kerja_sama_id'))
+        : $mitraTerpilih;
+@endphp
 
-        {{-- HEADER --}}
+<div class="py-2"
+     x-data="kerjaSamaForm(@js($mitraList), @js($terpilihAwal), @js(old('mitra_usaha', '')), @js($tenantAwal))">
+    <div class="mx-auto max-w-6xl">
+
         <div class="mb-6">
-            <h1 class="text-2xl font-bold text-[#365F65]">
-                Input Data Kerja Sama
-            </h1>
+            <h1 class="text-2xl font-bold text-[#365F65]">Input Data Kerja Sama</h1>
             <p class="mt-1 text-sm text-[#8BA5A2]">
-                Tambahkan data kerja sama dengan mitra usaha.
+                Pilih PT yang sudah terdaftar (cukup dicari), atau isi PT baru, lalu tambahkan tenant/brand-nya di sini.
             </p>
         </div>
 
-        {{-- ERROR VALIDATION --}}
         @if ($errors->any())
             <div class="mb-6 rounded-xl border border-red-200 bg-red-50 p-4">
-                <p class="font-semibold text-red-700 mb-2">
-                    Terdapat kesalahan:
-                </p>
-                <ul class="list-disc list-inside text-sm text-red-600 space-y-1">
-                    @foreach ($errors->all() as $error)
-                        <li>{{ $error }}</li>
-                    @endforeach
+                <p class="mb-2 font-semibold text-red-700">Terdapat kesalahan:</p>
+                <ul class="list-inside list-disc space-y-1 text-sm text-red-600">
+                    @foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach
                 </ul>
             </div>
         @endif
 
-        {{-- FORM --}}
         <form action="{{ route('kerja-sama.store') }}" method="POST">
             @csrf
+            <input type="hidden" name="kerja_sama_id" :value="terpilih ? terpilih.id : ''">
 
-            {{-- INFORMASI NOMOR --}}
-            <div class="bg-[#E8F0EF] rounded-2xl border border-[#DCE6E4] p-5 mb-6">
-                <div class="flex items-start gap-3">
-                    <div class="w-10 h-10 rounded-xl bg-white flex items-center justify-center shrink-0">
-                        <svg class="w-5 h-5 text-[#365F65]"
-                             fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                  stroke-width="2"
-                                  d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
-                        </svg>
+            {{-- 1. MITRA / PT --}}
+            <div class="mb-6 rounded-2xl border border-[#DCE6E4] bg-white p-6 shadow-sm">
+                <div class="mb-5 flex items-center gap-3">
+                    <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F0EF] text-sm font-bold text-[#365F65]">1</div>
+                    <div>
+                        <h2 class="text-base font-bold text-[#365F65]">Mitra Usaha (PT)</h2>
+                        <p class="text-xs text-[#8BA5A2]">Ketik nama PT. Jika sudah pernah terdaftar, pilih dari daftar agar tidak dobel.</p>
+                    </div>
+                </div>
+
+                {{-- PT terpilih --}}
+                <template x-if="terpilih">
+                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#BFDCD6] bg-[#EDF6F4] p-4">
+                        <div>
+                            <div class="font-bold text-[#365F65]" x-text="terpilih.nama"></div>
+                            <div class="mt-1 text-xs text-[#527D82]">
+                                <span x-text="terpilih.nomor"></span> ·
+                                <span x-text="terpilih.tenant"></span> tenant sudah terdaftar ·
+                                PIC: <span x-text="terpilih.pic || '-'"></span>
+                            </div>
+                            <p class="mt-2 text-xs text-[#527D82]">PT ini sudah terdaftar. Tenant yang Anda isi di bawah akan ditambahkan ke PT yang sama.</p>
+                        </div>
+                        <button type="button" @click="lepas()" class="rounded-lg border border-[#DCE6E4] bg-white px-3 py-2 text-xs font-semibold text-[#365F65]">Ganti / PT baru</button>
+                    </div>
+                </template>
+
+                {{-- Pencarian PT --}}
+                <div x-show="!terpilih" class="relative" @click.outside="buka = false">
+                    <label for="mitra_usaha" class="mb-2 block text-sm font-semibold text-[#365F65]">
+                        Nama PT <span class="text-red-500">*</span>
+                    </label>
+                    <input type="text" id="mitra_usaha" name="mitra_usaha" x-model="kata" autocomplete="off"
+                           @focus="buka = true" @input="buka = true"
+                           :required="!terpilih"
+                           placeholder="Cari PT yang sudah ada, atau ketik nama PT baru"
+                           class="{{ $inputClass }}">
+
+                    <div x-show="buka && hasil.length" x-cloak
+                         class="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-[#DCE6E4] bg-white shadow-lg">
+                        <template x-for="m in hasil" :key="m.id">
+                            <button type="button" @click="pilih(m)"
+                                    class="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-[#F3F6F5]">
+                                <span>
+                                    <span class="block font-semibold text-[#365F65]" x-text="m.nama"></span>
+                                    <span class="block text-xs text-[#8BA5A2]"><span x-text="m.nomor"></span> · PIC <span x-text="m.pic || '-'"></span></span>
+                                </span>
+                                <span class="whitespace-nowrap rounded-full bg-[#EDF6F4] px-2.5 py-1 text-xs font-semibold text-[#365F65]"><span x-text="m.tenant"></span> tenant</span>
+                            </button>
+                        </template>
+                    </div>
+
+                    <p class="mt-2 text-xs text-[#8BA5A2]" x-show="kata.trim() && !hasil.length">
+                        PT belum terdaftar — akan dibuat sebagai PT baru dengan nomor
+                        <strong class="text-[#365F65]">{{ $nomorKerjaSamaBerikutnya }}</strong>.
+                    </p>
+                </div>
+            </div>
+
+            {{-- Data PT baru (hanya bila bukan PT yang sudah ada) --}}
+            <div x-show="!terpilih" class="mb-6 rounded-2xl border border-[#DCE6E4] bg-white p-6 shadow-sm">
+                <div class="mb-5 flex items-center gap-3">
+                    <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F0EF] text-sm font-bold text-[#365F65]">2</div>
+                    <div>
+                        <h2 class="text-base font-bold text-[#365F65]">PIC Commercial &amp; Pengajuan</h2>
+                        <p class="text-xs text-[#8BA5A2]">Hanya diisi sekali untuk PT baru.</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <div>
+                        <label for="tanggal_pengajuan" class="mb-2 block text-sm font-semibold text-[#365F65]">Tanggal Pengajuan <span class="text-red-500">*</span></label>
+                        <input type="date" id="tanggal_pengajuan" name="tanggal_pengajuan"
+                               value="{{ old('tanggal_pengajuan', now()->format('Y-m-d')) }}" max="{{ now()->format('Y-m-d') }}"
+                               :disabled="!!terpilih" class="{{ $inputClass }}">
                     </div>
                     <div>
-                        <h2 class="font-bold text-[#365F65]">
-                            Nomor Kerja Sama
-                        </h2>
-                        <p class="text-sm text-[#607D79] mt-1">
-                            Nomor dibuat otomatis oleh sistem setelah data berhasil disimpan.
-                        </p>
-                        <p class="text-sm font-semibold text-[#365F65] mt-2">
-                            {{ $kerjaSama->nomor_kerja_sama ?? ($nomorKerjaSamaBerikutnya ?? 'Dibuat otomatis') }}
-                        </p>
+                        <label for="pic_commercial" class="mb-2 block text-sm font-semibold text-[#365F65]">PIC dari Pihak Commercial <span class="text-red-500">*</span></label>
+                        <input type="text" id="pic_commercial" name="pic_commercial" value="{{ old('pic_commercial') }}"
+                               placeholder="Contoh: Andi Pratama" :required="!terpilih" :disabled="!!terpilih" class="{{ $inputClass }}">
+                    </div>
+                    <div>
+                        <label for="jabatan_pic_commercial" class="mb-2 block text-sm font-semibold text-[#365F65]">Jabatan PIC Commercial</label>
+                        <input type="text" id="jabatan_pic_commercial" name="jabatan_pic_commercial" value="{{ old('jabatan_pic_commercial') }}"
+                               placeholder="Contoh: Manager Commercial" :disabled="!!terpilih" class="{{ $inputClass }}">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="catatan" class="mb-2 block text-sm font-semibold text-[#365F65]">Catatan / Keterangan</label>
+                        <textarea id="catatan" name="catatan" rows="3" placeholder="Catatan terkait kerja sama (opsional)..."
+                                  :disabled="!!terpilih" class="{{ $inputClass }}">{{ old('catatan') }}</textarea>
                     </div>
                 </div>
             </div>
 
-            {{-- INFORMASI MITRA --}}
-            <div class="bg-white rounded-2xl border border-[#DCE6E4] shadow-sm p-6 mb-6">
-
-                <div class="flex items-center gap-3 mb-6">
-                    <div class="w-10 h-10 rounded-xl bg-[#E8F0EF] flex items-center justify-center">
-                        <svg class="w-5 h-5 text-[#365F65]"
-                             fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                  stroke-width="2"
-                                  d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0H5m14 0h2m-2 0h-4m-6 0H3m3 0h4M9 7h6m-6 4h6m-6 4h6"/>
-                        </svg>
+            {{-- 3. TENANT / BRAND --}}
+            <div class="mb-6 rounded-2xl border border-[#DCE6E4] bg-white p-6 shadow-sm">
+                <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F0EF] text-sm font-bold text-[#365F65]" x-text="terpilih ? 2 : 3"></div>
+                        <div>
+                            <h2 class="text-base font-bold text-[#365F65]">Tenant (Brand)</h2>
+                            <p class="text-xs text-[#8BA5A2]">Satu nama = satu tenant. Nama ini yang dipakai di seluruh menu; tidak perlu diisi ulang di menu Tenant.</p>
+                        </div>
                     </div>
-                    <div>
-                        <h2 class="text-base font-bold text-[#365F65]">
-                            Informasi Mitra
-                        </h2>
-                        <p class="text-xs text-[#8BA5A2]">
-                            Informasi dasar mengenai mitra usaha.
-                        </p>
-                    </div>
+                    <button type="button" @click="tambah()" class="rounded-xl border border-[#DCE6E4] px-4 py-2.5 text-sm font-semibold text-[#365F65] hover:bg-[#F3F6F5]">+ Tambah Tenant</button>
                 </div>
 
-                <div class="grid grid-cols-1 gap-5">
-
-                    {{-- MITRA USAHA --}}
-                    <div>
-                        <label for="mitra_usaha"
-                               class="block text-sm font-semibold text-[#365F65] mb-2">
-                            Mitra Usaha <span class="text-red-500">*</span>
-                        </label>
-                        <input type="text" id="mitra_usaha" name="mitra_usaha"
-                               value="{{ old('mitra_usaha') }}"
-                               placeholder="Contoh: PT ABC Indonesia"
-                               required
-                               class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] placeholder:text-[#A7B9B7] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">
-                    </div>
-
+                <div class="space-y-4">
+                    <template x-for="(t, i) in tenants" :key="i">
+                        <div class="rounded-xl border border-[#E4ECEA] bg-[#F9FBFA] p-4">
+                            <div class="mb-3 flex items-center justify-between">
+                                <span class="text-xs font-bold uppercase tracking-wide text-[#8BA5A2]">Tenant <span x-text="i + 1"></span></span>
+                                <button type="button" x-show="tenants.length > 1" @click="hapus(i)" class="text-xs font-semibold text-red-500">Hapus</button>
+                            </div>
+                            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                <div>
+                                    <label class="mb-2 block text-sm font-semibold text-[#365F65]">Nama Tenant / Brand <span class="text-red-500">*</span></label>
+                                    <input type="text" required :name="`tenants[${i}][nama]`" x-model="t.nama" placeholder="Contoh: Roti O"
+                                           class="{{ $inputClass }} bg-white">
+                                </div>
+                                <div>
+                                    <label class="mb-2 block text-sm font-semibold text-[#365F65]">Jenis Usaha <span class="text-red-500">*</span></label>
+                                    <select required :name="`tenants[${i}][jenis_usaha]`" x-model="t.jenis_usaha" class="{{ $inputClass }} bg-white">
+                                        <option value="">Pilih jenis usaha</option>
+                                        @foreach ($jenisUsaha as $j)<option value="{{ $j }}">{{ $j }}</option>@endforeach
+                                    </select>
+                                </div>
+                                <div class="md:col-span-2">
+                                    <label class="mb-2 block text-sm font-semibold text-[#365F65]">Keterangan</label>
+                                    <input type="text" :name="`tenants[${i}][keterangan]`" x-model="t.keterangan" placeholder="Opsional"
+                                           class="{{ $inputClass }} bg-white">
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+                <p class="mt-4 text-xs text-[#8BA5A2]">Setelah disimpan, lengkapi data tiap tenant di menu <strong>Tenant</strong>, lalu pilih lokasinya di menu <strong>Lokasi</strong>.</p>
             </div>
 
-            {{-- INFORMASI TANGGAL PENGAJUAN --}}
-            <div class="bg-white rounded-2xl border border-[#DCE6E4] shadow-sm p-6 mb-6">
-                <div class="flex items-center gap-3 mb-6">
-                    <div class="w-10 h-10 rounded-xl bg-[#E8F0EF] flex items-center justify-center">
-                        <svg class="w-5 h-5 text-[#365F65]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                    </div>
-                    <div><h2 class="text-base font-bold text-[#365F65]">Informasi Periode Kerja Sama</h2><p class="text-xs text-[#8BA5A2]">Tanggal pengajuan kerja sama induk.</p></div>
-                </div>
-                <div class="max-w-xl">
-                    <label for="tanggal_pengajuan" class="block text-sm font-semibold text-[#365F65] mb-2">Tanggal Pengajuan <span class="text-red-500">*</span></label>
-                    <input type="date" id="tanggal_pengajuan" name="tanggal_pengajuan" value="{{ old('tanggal_pengajuan', now()->format('Y-m-d')) }}" max="{{ now()->format('Y-m-d') }}" required class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">
-                    <p class="mt-1 text-xs text-[#8BA5A2]">Tanggal maksimal mengikuti hari ini dan diperbarui otomatis.</p>
-                </div>
-            </div>
-
-            {{-- INFORMASI PIC --}}
-            <div class="bg-white rounded-2xl border border-[#DCE6E4] shadow-sm p-6 mb-6">
-
-                <div class="flex items-center gap-3 mb-6">
-                    <div class="w-10 h-10 rounded-xl bg-[#E8F0EF] flex items-center justify-center">
-                        <svg class="w-5 h-5 text-[#365F65]"
-                             fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                  stroke-width="2"
-                                  d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
-                        </svg>
-                    </div>
-                    <div>
-                        <h2 class="text-base font-bold text-[#365F65]">
-                            Informasi PIC Commercial
-                        </h2>
-                        <p class="text-xs text-[#8BA5A2]">
-                            Penanggung jawab dan keterangan kerja sama.
-                        </p>
-                    </div>
-                </div>
-
-                <div class="space-y-5">
-
-                    {{-- PIC COMMERCIAL --}}
-                    <div>
-                        <label for="pic_commercial"
-                               class="block text-sm font-semibold text-[#365F65] mb-2">
-                            PIC dari Pihak Commercial <span class="text-red-500">*</span>
-                        </label>
-                        <input type="text" id="pic_commercial" name="pic_commercial"
-                               value="{{ old('pic_commercial') }}"
-                               placeholder="Contoh: Andi Pratama"
-                               required
-                               class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] placeholder:text-[#A7B9B7] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">
-                    </div>
-
-                    {{-- JABATAN PIC COMMERCIAL --}}
-                    <div>
-                        <label for="jabatan_pic_commercial"
-                               class="block text-sm font-semibold text-[#365F65] mb-2">
-                            Jabatan PIC Commercial
-                        </label>
-                        <input type="text"
-                               id="jabatan_pic_commercial"
-                               name="jabatan_pic_commercial"
-                               value="{{ old('jabatan_pic_commercial') }}"
-                               placeholder="Contoh: Manager Commercial"
-                               class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] placeholder:text-[#A7B9B7] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">
-                    </div>
-
-                    {{-- CATATAN --}}
-                    <div>
-                        <label for="catatan"
-                               class="block text-sm font-semibold text-[#365F65] mb-2">
-                            Catatan / Keterangan
-                        </label>
-                        <textarea id="catatan" name="catatan" rows="4"
-                                  placeholder="Tambahkan catatan terkait kerja sama..."
-                                  class="w-full rounded-xl border border-[#DCE6E4] bg-[#F9FBFA] px-4 py-3 text-sm text-[#365F65] placeholder:text-[#A7B9B7] focus:border-[#365F65] focus:ring-2 focus:ring-[#B8CECA]/50 outline-none transition">{{ old('catatan') }}</textarea>
-                    </div>
-
-                </div>
-            </div>
-
-            {{-- BUTTON --}}
             <div class="flex items-center justify-end gap-3">
-                <a href="{{ route('kerja-sama') }}"
-                   class="px-5 py-3 rounded-xl border border-[#DCE6E4] bg-white text-[#365F65] text-sm font-semibold hover:bg-[#F3F6F5] transition">
-                    Batal
-                </a>
-
-                <button type="submit"
-                        class="px-6 py-3 rounded-xl bg-[#365F65] text-white text-sm font-semibold hover:bg-[#2D5055] shadow-sm transition">
-                    Simpan Data
-                </button>
+                <a href="{{ route('kerja-sama') }}" class="rounded-xl border border-[#DCE6E4] bg-white px-5 py-3 text-sm font-semibold text-[#365F65] transition hover:bg-[#F3F6F5]">Batal</a>
+                <button type="submit" class="rounded-xl bg-[#365F65] px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2D5055]">Simpan Data</button>
             </div>
-
         </form>
     </div>
 </div>
 
 <script>
-(function () {
-    const input = document.getElementById('tanggal_pengajuan');
-    if (!input) return;
-    const today = new Date();
-    const localToday = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    input.max = localToday;
-    if (input.value && input.value > localToday) input.value = localToday;
-})();
-</script>
+    function kerjaSamaForm(daftar, terpilih, kataAwal, tenantAwal) {
+        return {
+            daftar,
+            terpilih: terpilih || null,
+            kata: kataAwal || '',
+            buka: false,
+            tenants: tenantAwal && tenantAwal.length ? tenantAwal : [{ nama: '', jenis_usaha: '', keterangan: '' }],
+            get hasil() {
+                const k = this.kata.trim().toLowerCase();
+                if (!k) return this.daftar.slice(0, 8);
+                return this.daftar.filter(m => (m.nama || '').toLowerCase().includes(k)
+                    || (m.nomor || '').toLowerCase().includes(k)).slice(0, 8);
+            },
+            pilih(m) { this.terpilih = m; this.kata = m.nama; this.buka = false; },
+            lepas() { this.terpilih = null; this.kata = ''; },
+            tambah() { this.tenants.push({ nama: '', jenis_usaha: '', keterangan: '' }); },
+            hapus(i) { this.tenants.splice(i, 1); },
+        };
+    }
 
+    (function () {
+        const input = document.getElementById('tanggal_pengajuan');
+        if (!input) return;
+        const today = new Date();
+        const localToday = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        input.max = localToday;
+        if (input.value && input.value > localToday) input.value = localToday;
+    })();
+</script>
+<style>[x-cloak]{display:none !important}</style>
 @endsection

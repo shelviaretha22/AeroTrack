@@ -12,6 +12,9 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Maatwebsite\Excel\Facades\Excel;
+use App\Models\MasterPerusahaan;
+use App\Services\BeritaAcaraDokumen;
+use PhpOffice\PhpWord\IOFactory;
 use App\Exports\TenantReportExport;
 
 class TenantController extends Controller
@@ -27,7 +30,7 @@ class TenantController extends Controller
         // =====================================================
         // QUERY DASAR KERJA SAMA UNTUK TABEL TENANT
         // =====================================================
-        $query = KerjaSama::with(['brands.tenants.lokasi']);
+        $query = KerjaSama::with(['tenants.brand', 'tenants.lokasi']);
 
         // SEARCH
         if ($request->filled('search')) {
@@ -193,94 +196,6 @@ class TenantController extends Controller
         ));
     }
     /**
-     * Menampilkan form input Tenant berdasarkan Kerja Sama.
-     */
-    public function create(Request $request)
-    {
-        $request->validate([
-            'kerja_sama_id' => ['required', 'integer', 'exists:kerja_samas,id'],
-            'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
-        ]);
-        $kerjaSama = KerjaSama::with('brands.tenants')->findOrFail($request->kerja_sama_id);
-        $brand = $request->filled('brand_id')
-            ? Brand::where('kerja_sama_id', $kerjaSama->id)->findOrFail($request->brand_id)
-            : null;
-        $slide = $brand ? 2 : 1;
-        return view('tenant.create', compact('kerjaSama', 'brand', 'slide'));
-    }
-
-    /** Menambahkan Brand ke Kerja Sama Induk. */
-    public function storeBrand(Request $request)
-    {
-        $validated = $request->validate([
-            'kerja_sama_id' => ['required', 'exists:kerja_samas,id'],
-            'nama_brand' => ['required', 'string', 'max:255'],
-            'jenis_usaha' => ['required', 'in:F&B,Retail,Service,Lounge,Duty Free,UMKM'],
-            'keterangan' => ['nullable', 'string'],
-        ]);
-        $ks = KerjaSama::findOrFail($validated['kerja_sama_id']);
-        $exists = Brand::where('kerja_sama_id', $ks->id)
-            ->whereRaw('LOWER(nama_brand) = ?', [mb_strtolower($validated['nama_brand'])])->exists();
-        if ($exists) {
-            return back()->withErrors(['nama_brand' => 'Brand tersebut sudah terdaftar pada mitra usaha ini.'])->withInput();
-        }
-        Brand::create($validated);
-        return redirect()->route('tenant.create', ['kerja_sama_id' => $ks->id])
-            ->with('success', 'Brand berhasil ditambahkan. Silakan tambahkan tenant pada brand tersebut.');
-    }
-
-    /**
-     * Menyimpan data Tenant baru.
-     */
-    public function store(Request $request)
-    {
-        $validated = $request->validate([
-            'kerja_sama_id' => ['required', 'integer', 'exists:kerja_samas,id'],
-            'brand_id' => ['required', 'integer', 'exists:brands,id'],
-            'nama_tenant' => ['required', 'string', 'max:255'],
-            'tanggal_mulai' => ['required', 'date'],
-            'tanggal_berakhir' => ['required', 'date', 'after_or_equal:tanggal_mulai'],
-            'gto' => ['required', 'numeric', 'min:0'],
-            'revenue_sharing' => ['required', 'numeric', 'between:0,100'],
-            'npwp' => ['required', 'regex:/^[0-9]+$/', 'max:30'],
-            'nib' => ['required', 'regex:/^[0-9]+$/', 'max:30'],
-            'bentuk_badan_usaha' => ['required', 'string', 'max:255'],
-            'alamat_perusahaan' => ['required', 'string'],
-            'nama_pic' => ['required', 'string', 'max:255'],
-            'jabatan_pic' => ['required', 'string', 'max:255'],
-            'no_hp_pic' => ['required', 'regex:/^[0-9]+$/', 'max:20'],
-            'email_pic' => ['required', 'email', 'max:255'],
-        ]);
-
-        $ks = KerjaSama::findOrFail($validated['kerja_sama_id']);
-        $brand = Brand::where('kerja_sama_id', $ks->id)->findOrFail($validated['brand_id']);
-
-        $tenant = DB::transaction(function () use ($validated, $ks, $brand) {
-            return Tenant::create([
-                'kerja_sama_id' => $ks->id,
-                'brand_id' => $brand->id,
-                'tanggal_pengajuan' => now()->toDateString(),
-                'tanggal_mulai' => $validated['tanggal_mulai'],
-                'tanggal_berakhir' => $validated['tanggal_berakhir'],
-                'mitra_usaha' => $ks->mitra_usaha,
-                'nama_tenant' => $validated['nama_tenant'],
-                'jenis_usaha' => $brand->jenis_usaha ?: 'Belum ditentukan',
-                'bentuk_kerja_sama' => 'Revenue Sharing',
-                'gto' => $validated['gto'],
-                'revenue_sharing' => $validated['revenue_sharing'],
-                'npwp' => $validated['npwp'], 'nib' => $validated['nib'],
-                'bentuk_badan_usaha' => $validated['bentuk_badan_usaha'],
-                'alamat_perusahaan' => $validated['alamat_perusahaan'],
-                'nama_pic' => $validated['nama_pic'], 'jabatan_pic' => $validated['jabatan_pic'],
-                'no_hp_pic' => $validated['no_hp_pic'], 'email_pic' => $validated['email_pic'],
-            ]);
-        });
-
-        return redirect()->route('tenant.lokasi.pilih', $tenant->id)
-            ->with('success', 'Data tenant berhasil disimpan. Silakan pilih lokasi untuk tenant ini.');
-    }
-
-    /**
      * Menampilkan detail Tenant.
      */
     public function show(Tenant $tenant)
@@ -296,8 +211,8 @@ class TenantController extends Controller
      */
     public function edit(Tenant $tenant)
     {
-        $brands = Brand::where('kerja_sama_id', $tenant->kerja_sama_id)->orderBy('nama_brand')->get();
-        return view('tenant.edit', compact('tenant', 'brands'));
+        $tenant->load('brand', 'kerjaSama');
+        return view('tenant.edit', compact('tenant'));
     }
 
     /**
@@ -306,8 +221,7 @@ class TenantController extends Controller
     public function update(Request $request, Tenant $tenant)
     {
         $validated = $request->validate([
-            'nama_tenant' => ['required', 'string', 'max:255'],
-            'brand_id' => ['required', 'integer', 'exists:brands,id'],
+            // Nama tenant = nama brand dari menu Kerja Sama, tidak diisi ulang di sini.
             'tanggal_mulai' => ['required', 'date'],
             'tanggal_berakhir' => ['required', 'date', 'after_or_equal:tanggal_mulai'],
             // INFORMASI KOMERSIAL TENANT
@@ -405,9 +319,9 @@ class TenantController extends Controller
             'email_pic.email' => 'Format email tidak valid.',
         ]);
 
-        // Brand harus berasal dari Kerja Sama Induk yang sama.
-        $brand = Brand::where('kerja_sama_id', $tenant->kerja_sama_id)->findOrFail($validated['brand_id']);
-        $validated['jenis_usaha'] = $brand->jenis_usaha ?: $tenant->jenis_usaha;
+        // Nama dan jenis usaha selalu mengikuti brand yang didaftarkan di Kerja Sama.
+        $validated['nama_tenant'] = $tenant->brand?->nama_brand ?: $tenant->nama_tenant;
+        $validated['jenis_usaha'] = $tenant->brand?->jenis_usaha ?: $tenant->jenis_usaha;
         $validated['bentuk_kerja_sama'] = 'Revenue Sharing';
 
         // UPDATE DATA TENANT
@@ -444,7 +358,11 @@ class TenantController extends Controller
                 'status' => 'Kosong',
             ]);
 
+            $brandId = $tenant->brand_id;
             $tenant->delete();
+            if ($brandId && !Tenant::where('brand_id', $brandId)->exists()) {
+                Brand::whereKey($brandId)->delete();
+            }
         });
         if ($tenantDraftPath && Storage::disk('local')->exists($tenantDraftPath)) Storage::disk('local')->delete($tenantDraftPath);
 
@@ -598,98 +516,209 @@ class TenantController extends Controller
  * kumpulan data yang sama.
  */
 
-    public function showMitra(KerjaSama $kerjaSama)
-    {
-        $kerjaSama->load('brands.tenants.lokasi');
-        return view('tenant.mitra-detail', compact('kerjaSama'));
-    }
+    // ---------------------------------------------------------------
+    // BERITA ACARA PER TENANT
+    // Setiap tenant punya BA, editor, dan statusnya sendiri, walaupun
+    // beberapa tenant berasal dari PT yang sama.
+    // ---------------------------------------------------------------
 
-    public function showBrand(Brand $brand)
-    {
-        $brand->load('kerjaSama', 'tenants.lokasi');
-        return view('tenant.brand-detail', compact('brand'));
-    }
-
-    public function editBrand(Brand $brand)
-    {
-        return view('tenant.brand-edit', compact('brand'));
-    }
-
-    public function updateBrand(Request $request, Brand $brand)
-    {
-        $data = $request->validate([
-            'nama_brand' => ['required', 'string', 'max:255'],
-            'jenis_usaha' => ['required', 'in:F&B,Retail,Service,Lounge,Duty Free,UMKM'],
-            'keterangan' => ['nullable', 'string'],
-        ]);
-        $brand->update($data);
-        $brand->tenants()->update(['jenis_usaha' => $data['jenis_usaha']]);
-        return redirect()->route('tenant.index')->with('success', 'Data brand berhasil diperbarui.');
-    }
-
-    public function destroyBrand(Brand $brand)
-    {
-        $tenantIds = $brand->tenants()->pluck('id');
-        $hasContract = DB::table('kontraks')->whereIn('tenant_id', $tenantIds)->exists();
-        $hasFinalBa = $brand->tenants()->whereNotNull('berita_acara_final_path')->exists();
-        $hasActivation = DB::table('aktivasis')->where('kerja_sama_id', $brand->kerja_sama_id)->exists();
-        if ($hasContract || $hasFinalBa || $hasActivation) {
-            return back()->with('error', 'Brand tidak dapat dihapus karena salah satu tenant telah memiliki Kontrak atau Berita Acara final.');
-        }
-        $tenantFiles = $brand->tenants()->get(['berita_acara_path', 'berita_acara_final_path']);
-        DB::transaction(function () use ($brand, $tenantIds) {
-            Lokasi::whereIn('tenant_id', $tenantIds)->update(['tenant_id' => null, 'status' => 'Kosong']);
-            $brand->tenants()->delete();
-            $brand->delete();
-        });
-        foreach ($tenantFiles as $fileRecord) {
-            foreach ([$fileRecord->berita_acara_path, $fileRecord->berita_acara_final_path] as $path) {
-                if ($path && Storage::disk('local')->exists($path)) Storage::disk('local')->delete($path);
-            }
-        }
-        return redirect()->route('tenant.index')->with('success', 'Brand dan seluruh tenant yang belum memiliki dokumen final berhasil dihapus.');
-    }
-
+    /** Halaman BA tenant: editor, unduh Word, dan unggah BA final. */
     public function beritaAcaraTenant(Tenant $tenant)
     {
         $tenant->load('brand', 'kerjaSama', 'lokasi');
-        if (!$tenant->lokasi) {
-            return redirect()->route('kerja-sama')->with('error', 'Pilih lokasi tenant terlebih dahulu sebelum mengelola Berita Acara.');
+
+        if ($alasan = $tenant->alasanBaTerkunci()) {
+            return redirect()->route('kerja-sama')
+                ->with('error', 'BA belum dapat dibuat. ' . $alasan);
         }
-        {
-            $pdf = Pdf::loadView('tenant.berita-acara-pdf', compact('tenant'))->setPaper('a4', 'portrait');
-            $path = 'berita-acara/tenant-draft/BA-TENANT-' . $tenant->id . '.pdf';
-            Storage::disk('local')->put($path, $pdf->output());
-            $tenant->update(['berita_acara_path' => $path]);
-            $tenant->refresh();
+
+        if (!$tenant->baTersedia()) {
+            $konten = $this->kontenBeritaAcaraTenant($tenant);
+
+            try {
+                $path = $this->simpanPdfBeritaAcaraTenant($tenant, $konten);
+            } catch (\Throwable $e) {
+                report($e);
+                $path = null;
+            }
+
+            if (!$path || !Storage::disk('local')->exists($path)) {
+                return redirect()->route('kerja-sama')
+                    ->with('error', 'PDF BA gagal disimpan. Status belum diubah.');
+            }
+
+            $tenant->berita_acara_path = $path;
+            $tenant->save();
         }
-        return view('tenant.berita-acara', compact('tenant'));
+
+        return view('tenant.berita-acara', [
+            'tenant' => $tenant,
+            'kerjaSama' => $tenant->kerjaSama,
+            'editorContent' => $this->kontenBeritaAcaraTenant($tenant),
+        ]);
     }
 
+    /** Lihat PDF BA tenant di browser. */
     public function lihatDraftBeritaAcaraTenant(Tenant $tenant)
     {
-        abort_unless($tenant->berita_acara_path && Storage::disk('local')->exists($tenant->berita_acara_path), 404);
-        return Storage::disk('local')->response($tenant->berita_acara_path, basename($tenant->berita_acara_path), ['Content-Type' => 'application/pdf']);
+        abort_unless($tenant->baTersedia(), 404, 'File Berita Acara tidak ditemukan.');
+
+        return response()->file(
+            Storage::disk('local')->path($tenant->berita_acara_path),
+            [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'inline; filename="Berita-Acara-' . $tenant->id . '.pdf"',
+            ]
+        );
     }
 
+    public function downloadBeritaAcaraTenant(Tenant $tenant)
+    {
+        abort_unless($tenant->baTersedia(), 404, 'File Berita Acara tidak ditemukan.');
+
+        return Storage::disk('local')->download(
+            $tenant->berita_acara_path,
+            'Berita-Acara-' . ($tenant->nomor_kerja_sama ?: $tenant->id) . '.pdf'
+        );
+    }
+
+    /** Simpan hasil edit BA tenant. */
+    public function simpanBeritaAcaraTenant(Request $request, Tenant $tenant)
+    {
+        $request->validate(['content' => ['required', 'string', 'max:2000000']]);
+
+        if ($tenant->baFinalTersedia()) {
+            return back()->with('error', 'BA final sudah diunggah, isi Berita Acara tidak dapat diubah lagi.');
+        }
+
+        $content = BeritaAcaraDokumen::bersihkanHtml($request->input('content'));
+
+        if (trim(strip_tags($content)) === '') {
+            return back()->with('error', 'Isi Berita Acara tidak boleh kosong.');
+        }
+
+        $tenant->berita_acara_content = $content;
+        $tenant->save();
+
+        try {
+            $path = $this->simpanPdfBeritaAcaraTenant($tenant, $content);
+
+            if ($path && $tenant->berita_acara_path !== $path) {
+                $tenant->berita_acara_path = $path;
+                $tenant->save();
+            }
+        } catch (\Throwable $e) {
+            report($e);
+
+            return redirect()->route('tenant.ba.create', $tenant->id)
+                ->with('error', 'Perubahan tersimpan, tetapi PDF gagal diperbarui: ' . $e->getMessage());
+        }
+
+        return redirect()->route('tenant.ba.create', $tenant->id)
+            ->with('success', 'Berita Acara berhasil disimpan.');
+    }
+
+    public function downloadBeritaAcaraWordTenant(Tenant $tenant)
+    {
+        $tenant->load('brand', 'kerjaSama', 'lokasi');
+
+        if ($alasan = $tenant->alasanBaTerkunci()) {
+            return redirect()->route('kerja-sama')->with('error', 'BA belum dapat dibuat. ' . $alasan);
+        }
+
+        $tempFile = null;
+
+        try {
+            $phpWord = BeritaAcaraDokumen::buatWord($this->kontenBeritaAcaraTenant($tenant));
+            $tempFile = tempnam(sys_get_temp_dir(), 'aerotrack_ba_');
+
+            if ($tempFile === false) {
+                throw new \RuntimeException('Gagal membuat file sementara.');
+            }
+
+            IOFactory::createWriter($phpWord, 'Word2007')->save($tempFile);
+
+            return response()
+                ->download($tempFile, 'Berita-Acara-' . ($tenant->nomor_kerja_sama ?: $tenant->id) . '.docx')
+                ->deleteFileAfterSend(true);
+        } catch (\Throwable $e) {
+            report($e);
+
+            if ($tempFile && is_file($tempFile)) {
+                @unlink($tempFile);
+            }
+
+            return redirect()->route('tenant.ba.create', $tenant->id)
+                ->with('error', 'Gagal membuat dokumen Word: ' . $e->getMessage());
+        }
+    }
+
+    /** Unggah BA final (sudah TTD) milik tenant ini. Hanya sekali. */
     public function uploadBeritaAcaraFinal(Request $request, Tenant $tenant)
     {
-        $request->validate(['berita_acara_final' => ['required', 'file', 'mimes:pdf', 'max:20480']]);
-        $file = $request->file('berita_acara_final');
-        $filename = 'BA-TENANT-' . $tenant->id . '-' . now()->format('YmdHis') . '-' . bin2hex(random_bytes(3)) . '.pdf';
-        $path = $file->storeAs('berita-acara/tenant-final', $filename, 'local');
-        if (!$path) return back()->with('error', 'Dokumen Berita Acara gagal disimpan.');
-        if ($tenant->berita_acara_final_path && Storage::disk('local')->exists($tenant->berita_acara_final_path)) {
-            Storage::disk('local')->delete($tenant->berita_acara_final_path);
+        if (!$tenant->baTersedia()) {
+            return back()->with('error', 'Buat Berita Acara terlebih dahulu sebelum mengunggah BA final.');
         }
-        $tenant->update(['berita_acara_final_path' => $path, 'berita_acara_final_uploaded_at' => now()]);
-        return redirect()->route('kerja-sama')->with('success', 'Berita Acara final tenant berhasil diunggah.');
+
+        if ($tenant->baFinalTersedia()) {
+            return back()->with('error', 'BA final sudah diunggah dan tidak dapat diganti.');
+        }
+
+        $request->validate([
+            'berita_acara_final' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+        ], [
+            'berita_acara_final.required' => 'Pilih file BA final terlebih dahulu.',
+            'berita_acara_final.mimes' => 'BA final harus berupa PDF, JPG, JPEG, atau PNG.',
+            'berita_acara_final.max' => 'Ukuran BA final maksimal 10 MB.',
+        ]);
+
+        $path = $request->file('berita_acara_final')->store('berita-acara/tenant-final', 'local');
+
+        if (!$path) {
+            return back()->with('error', 'File BA final gagal disimpan.');
+        }
+
+        $tenant->update([
+            'berita_acara_final_path' => $path,
+            'berita_acara_final_uploaded_at' => now(),
+        ]);
+
+        return back()->with('success', 'BA final tenant berhasil diunggah. Aktivasi dan kontrak tenant ini sekarang bisa diproses.');
     }
 
     public function lihatBeritaAcaraFinal(Tenant $tenant)
     {
-        abort_unless($tenant->berita_acara_final_path && Storage::disk('local')->exists($tenant->berita_acara_final_path), 404);
-        return Storage::disk('local')->response($tenant->berita_acara_final_path, basename($tenant->berita_acara_final_path), ['Content-Type' => 'application/pdf']);
+        abort_unless($tenant->baFinalTersedia(), 404, 'BA final belum diunggah.');
+
+        return response()->file(Storage::disk('local')->path($tenant->berita_acara_final_path));
+    }
+
+    /** Konten BA: hasil edit tersimpan, atau template bila belum ada. */
+    private function kontenBeritaAcaraTenant(Tenant $tenant): string
+    {
+        if (!empty($tenant->berita_acara_content)) {
+            return $tenant->berita_acara_content;
+        }
+
+        $tenant->loadMissing(['kerjaSama', 'brand', 'lokasi']);
+
+        return view('kerja-sama.berita-acara-editor-content', [
+            'kerjaSama'  => $tenant->kerjaSama,
+            'tenants'    => collect([$tenant]),
+            'tenant'     => $tenant,
+            'lokasi'     => $tenant->lokasi,
+            'perusahaan' => MasterPerusahaan::first(),
+        ])->render();
+    }
+
+    private function simpanPdfBeritaAcaraTenant(Tenant $tenant, string $konten): ?string
+    {
+        $pdf = Pdf::loadView('kerja-sama.berita-acara-dokumen-pdf', ['konten' => $konten])
+            ->setPaper('a4', 'portrait');
+
+        $path = $tenant->berita_acara_path ?: 'berita-acara/tenant-draft/BA-TENANT-' . $tenant->id . '.pdf';
+
+        return Storage::disk('local')->put($path, $pdf->output()) ? $path : null;
     }
 
     private function dataLaporanTenant(Request $request)
@@ -731,7 +760,7 @@ class TenantController extends Controller
         ],
         'status_aktivasi' => [
             'nullable',
-            'in:' . implode(',', KerjaSama::STATUS_AKTIVASI),
+            'in:' . implode(',', Tenant::STATUS_AKTIVASI),
         ],
     ]);
 
@@ -740,8 +769,9 @@ class TenantController extends Controller
     // QUERY DASAR TENANT BESERTA RELASINYA
     $query = Tenant::query()
         ->with([
-            'kerjaSama.aktivasi',
-            'kerjaSama.lokasi',
+            'kerjaSama',
+            'lokasi',
+            'aktivasi',
         ]);
 
     // FILTER TANGGAL
@@ -793,7 +823,7 @@ class TenantController extends Controller
 
     // FILTER TERMINAL
     if (!empty($validated['terminal'])) {
-        $query->whereHas('kerjaSama.lokasi', function ($q) use ($validated) {
+        $query->whereHas('lokasi', function ($q) use ($validated) {
             $q->where('terminal', $validated['terminal'])
                 ->where('status', 'Terisi');
         });
@@ -806,15 +836,9 @@ class TenantController extends Controller
 
     // TAMBAHKAN STATUS TURUNAN
     $tenants = $tenants->map(function ($tenant) {
-        $kerjaSama = $tenant->kerjaSama;
-
-        $tenant->status_aktivasi_laporan = $kerjaSama
-            ? $kerjaSama->statusAktivasi()
-            : 'Menunggu BA';
-
-        $tenant->status_tenant_laporan = $kerjaSama
-            ? $kerjaSama->statusKontrakSistem()
-            : 'Belum Aktif';
+        // Status aktivasi dihitung per tenant.
+        $tenant->status_aktivasi_laporan = $tenant->statusAktivasi();
+        $tenant->status_tenant_laporan = $tenant->statusKontrakSistem();
 
         return $tenant;
     });

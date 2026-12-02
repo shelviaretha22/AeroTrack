@@ -6,6 +6,7 @@ use App\Models\PendapatanTagihan;
 use App\Models\Tenant;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use App\Services\XlsxSederhana;
 use Illuminate\Support\Facades\DB;
 
 class PendapatanController extends Controller
@@ -32,24 +33,24 @@ class PendapatanController extends Controller
         $awalTahun = Carbon::create($tahun, 1, 1)->startOfDay();
         $akhirTahun = Carbon::create($tahun, 12, 31)->endOfDay();
 
-        $query = Tenant::with('kerjaSama')
-            ->whereHas('kerjaSama', function ($q) use ($awalTahun, $akhirTahun) {
-                // Tagihan baru muncul setelah aktivasi disetujui pusat
-                // (pengajuan aktivasi terbaru berstatus "Disetujui").
-                $q->whereHas('aktivasi', function ($aktivasi) {
-                    $aktivasi->where('status', 'Disetujui');
-                })
-                    ->whereNotNull('tanggal_mulai')
-                    ->whereDate('tanggal_mulai', '<=', $akhirTahun)
-                    ->where(function ($sub) use ($awalTahun) {
-                        $sub->whereNull('tanggal_berakhir')
-                            ->orWhereDate('tanggal_berakhir', '>=', $awalTahun);
-                    });
+        // Tagihan baru muncul setelah aktivasi TENANT disetujui pusat
+        // (pengajuan aktivasi terbaru tenant berstatus "Disetujui").
+        // Masa kontrak mengikuti tanggal mulai/berakhir tenant.
+        $query = Tenant::with(['kerjaSama', 'brand'])
+            ->whereHas('aktivasi', function ($aktivasi) {
+                $aktivasi->where('status', 'Disetujui');
+            })
+            ->whereNotNull('tanggal_mulai')
+            ->whereDate('tanggal_mulai', '<=', $akhirTahun)
+            ->where(function ($sub) use ($awalTahun) {
+                $sub->whereNull('tanggal_berakhir')
+                    ->orWhereDate('tanggal_berakhir', '>=', $awalTahun);
             });
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
                 $q->where('nama_tenant', 'like', "%{$search}%")
+                    ->orWhere('nomor_kerja_sama', 'like', "%{$search}%")
                     ->orWhere('mitra_usaha', 'like', "%{$search}%");
             });
         }
@@ -123,9 +124,7 @@ class PendapatanController extends Controller
 
         DB::transaction(function () use ($tenants, $tahun, $awalTahun, $akhirTahun, $sudahAda) {
             foreach ($tenants as $tenant) {
-                $kerjaSama = $tenant->kerjaSama;
-
-                if (!$kerjaSama || !$kerjaSama->tanggal_mulai) {
+                if (!$tenant->tanggal_mulai) {
                     continue;
                 }
 
@@ -133,10 +132,10 @@ class PendapatanController extends Controller
                     continue;
                 }
 
-                $tanggalMulai = Carbon::parse($kerjaSama->tanggal_mulai);
+                $tanggalMulai = Carbon::parse($tenant->tanggal_mulai);
 
-                $tanggalBerakhir = $kerjaSama->tanggal_berakhir
-                    ? Carbon::parse($kerjaSama->tanggal_berakhir)
+                $tanggalBerakhir = $tenant->tanggal_berakhir
+                    ? Carbon::parse($tenant->tanggal_berakhir)
                     : $akhirTahun->copy();
 
                 $mulai = $tanggalMulai->greaterThan($awalTahun)
@@ -165,7 +164,7 @@ class PendapatanController extends Controller
                     if (!$tagihan) {
                         PendapatanTagihan::create([
                             'tenant_id' => $tenant->id,
-                            'kerja_sama_id' => $kerjaSama->id,
+                            'kerja_sama_id' => $tenant->kerja_sama_id,
                             'tahun' => $tahun,
                             'bulan' => $bulan,
                             'jumlah_tagihan' => $jumlahTagihan,
@@ -179,11 +178,11 @@ class PendapatanController extends Controller
                         !$tagihan->status_invoice
                         && (
                             abs((float) $tagihan->jumlah_tagihan - $jumlahTagihan) > 0.004
-                            || (int) $tagihan->kerja_sama_id !== (int) $kerjaSama->id
+                            || (int) $tagihan->kerja_sama_id !== (int) $tenant->kerja_sama_id
                         )
                     ) {
                         $tagihan->update([
-                            'kerja_sama_id' => $kerjaSama->id,
+                            'kerja_sama_id' => $tenant->kerja_sama_id,
                             'jumlah_tagihan' => $jumlahTagihan,
                         ]);
                     }
@@ -229,5 +228,65 @@ class PendapatanController extends Controller
                     ? 'Status invoice berhasil diperbarui menjadi sudah diberikan.'
                     : 'Status invoice berhasil diubah menjadi belum diberikan.'
             );
+    }
+
+    /**
+     * Unduh Excel: satu baris per tagihan bulanan per tenant, sesuai filter.
+     */
+    public function exportExcel(Request $request)
+    {
+        $data = $this->index($request)->getData();
+
+        $bulanNama = [1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+            'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+        $baris = [
+            ['__gaya' => 'judul', 'sel' => ['PENDAPATAN TAHUN ' . $data['tahun']]],
+            ['sel' => ['Periode', $bulanNama[$data['bulanAwal']] . ' - ' . $bulanNama[$data['bulanAkhir']]]],
+            ['sel' => []],
+            ['__gaya' => 'kepala', 'sel' => [
+                'No.', 'No. Kerja Sama', 'Mitra Usaha', 'Tenant', 'Mulai Kontrak', 'Berakhir Kontrak',
+                'Bulan', 'Jumlah Tagihan', 'Status Invoice', 'Tanggal Diberikan',
+            ]],
+        ];
+
+        $no = 0;
+        foreach ($data['pendapatanPerTenant'] as $daftar) {
+            foreach ($daftar as $tagihan) {
+                $tenant = $tagihan->tenant;
+                $no++;
+                $baris[] = ['__gaya' => 'isi', 'sel' => [
+                    $no,
+                    $tenant?->nomor_kerja_sama_tampil ?? '-',
+                    $tenant?->kerjaSama?->mitra_usaha ?? $tenant?->mitra_usaha ?? '-',
+                    $tenant?->nama_tampilan ?? '-',
+                    $tenant?->tanggal_mulai?->format('d/m/Y') ?? '-',
+                    $tenant?->tanggal_berakhir?->format('d/m/Y') ?? '-',
+                    $bulanNama[(int) $tagihan->bulan] ?? $tagihan->bulan,
+                    (float) $tagihan->jumlah_tagihan,
+                    $tagihan->status_invoice ? 'Sudah diberikan' : 'Belum diberikan',
+                    $tagihan->tanggal_diberikan
+                        ? \Carbon\Carbon::parse($tagihan->tanggal_diberikan)->format('d/m/Y')
+                        : '-',
+                ]];
+            }
+        }
+
+        $baris[] = ['sel' => []];
+        $baris[] = ['__gaya' => 'tebal', 'sel' => ['Total tagihan', '', '', '', '', '', '', (float) $data['totalTagihan']]];
+
+        try {
+            $path = XlsxSederhana::buat(['Pendapatan' => $baris]);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('error', 'File Excel gagal dibuat: ' . $e->getMessage());
+        }
+
+        return response()
+            ->download($path, 'Pendapatan-' . $data['tahun'] . '.xlsx', [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ])
+            ->deleteFileAfterSend(true);
     }
 }

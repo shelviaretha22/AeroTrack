@@ -76,7 +76,7 @@
     @endphp
 
     {{-- RINGKASAN UTAMA --}}
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 mb-6">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3 mb-6">
 
         {{-- TOTAL TENANT --}}
         <div class="rounded-2xl border border-[#DCE6E4] border-t-2 border-t-[#527D82] bg-white p-5 shadow-sm">            <p class="text-xs font-medium text-[#8BA5A2]">
@@ -99,30 +99,6 @@
 
             <p class="mt-2 text-xs text-[#9AAEAB]">
                 Tenant yang sudah memiliki data
-            </p>
-        </div>
-
-        {{-- JENIS USAHA --}}
-        <div class="rounded-2xl border border-[#DCE6E4] border-t-2 border-t-[#365F65] bg-white p-5 shadow-sm">            <p class="text-xs font-medium text-[#8BA5A2]">
-                Jenis Usaha
-            </p>
-
-            <div class="mt-3 flex items-end justify-between">
-                <h3 class="text-3xl font-bold text-[#365F65]">
-                    {{ number_format($totalJenisUsaha, 0, ',', '.') }}
-                </h3>
-
-                <span class="rounded-xl bg-[#EDF2F0] p-2 text-[#365F65]">
-                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24"
-                        stroke="currentColor" stroke-width="1.8">
-                        <path stroke-linecap="round" stroke-linejoin="round"
-                            d="M4 6h16M4 12h16M4 18h16" />
-                    </svg>
-                </span>
-            </div>
-
-            <p class="mt-2 text-xs text-[#9AAEAB]">
-                Kategori usaha yang dimiliki tenant
             </p>
         </div>
 
@@ -181,86 +157,7 @@
          GRAFIK ANALISIS TENANT
     ========================================================== --}}
 
-    <div class="grid grid-cols-1 gap-4 xl:grid-cols-3 mb-3">
-
-        {{-- =====================================================
-             GRAFIK 1: KOMPOSISI JENIS USAHA
-        ====================================================== --}}
-        <div class="rounded-2xl border border-[#DCE6E4] bg-white p-5 shadow-sm">
-
-            <div class="mb-5">
-                <h3 class="text-sm font-bold text-[#365F65]">
-                    Komposisi Jenis Usaha
-                </h3>
-
-                <p class="mt-1 text-xs text-[#9AAEAB]">
-                    Jumlah tenant berdasarkan kategori usaha
-                </p>
-            </div>
-            
-            @forelse ($komposisiJenisUsaha as $item)
-
-                @php
-                    $persentase = $totalTenant > 0
-                        ? round(($item->total / $totalTenant) * 100)
-                        : 0;
-
-                    $lebar = ($item->total / $maxKomposisi) * 100;
-                @endphp
-
-                <a
-                    href="{{ route('tenant.drilldown', [
-                        'type' => 'jenis_usaha',
-                        'value' => $item->jenis_usaha
-                    ]) }}"
-                    class="mb-4 block rounded-lg transition hover:bg-[#F8FAF9] hover:px-2 last:mb-0"
-                    title="Lihat tenant kategori {{ $item->jenis_usaha }}"
-                >
-
-                    <div class="mb-2 flex items-center justify-between gap-2">
-
-                        <span class="text-xs font-medium text-[#527D82]">
-                            {{ $item->jenis_usaha }}
-                        </span>
-
-                        <span class="whitespace-nowrap text-xs font-semibold text-[#365F65]">
-                            {{ $item->total }} tenant
-
-                            <span class="text-[#9AAEAB]">
-                                ({{ $persentase }}%)
-                            </span>
-                        </span>
-
-                    </div>
-
-                    <div class="h-2 overflow-hidden rounded-full bg-[#EDF2F0]">
-
-                        <div
-                            class="h-full rounded-full bg-[#527D82]"
-                            style="width: {{ $lebar }}%"
-                        ></div>
-
-                    </div>
-
-                </a>
-
-            @empty
-
-                <div class="flex min-h-[150px] items-center justify-center text-center">
-                    <p class="text-xs text-[#9AAEAB]">
-                        Belum ada data komposisi jenis usaha.
-                    </p>
-                </div>
-
-            @endforelse
-
-            <div class="mt-5 border-t border-[#EEF3F1] pt-3">
-                <p class="text-xs text-[#9AAEAB]">
-                    Total: {{ $totalTenant }} tenant
-                </p>
-            </div>
-
-        </div>
+    <div class="grid grid-cols-1 gap-4 xl:grid-cols-2 mb-3">
 
         {{-- =====================================================
              GRAFIK 2: PERSEBARAN PER TERMINAL
@@ -962,7 +859,7 @@
                             type="text"
                             name="search"
                             value="{{ request('search') }}"
-                            placeholder="Cari mitra, brand, PIC..."
+                            placeholder="Cari mitra atau tenant..."
                             class="ml-2 w-full
                                    border-0
                                    bg-transparent
@@ -1001,16 +898,41 @@
 
             <table class="min-w-full text-left">
 
-                <thead><tr class="border-b border-[#E8EFED] bg-[#F8FAF9] text-left text-[10px] font-bold uppercase tracking-[0.08em] text-[#8BA5A2]"><th class="px-5 py-4">No.</th><th class="px-5 py-4">Nama Mitra Usaha</th><th class="px-5 py-4">Brand &amp; Tenant</th><th class="px-5 py-4 text-center">Aksi</th></tr></thead>
+                <thead><tr class="border-b border-[#E8EFED] bg-[#F8FAF9] text-left text-[10px] font-bold uppercase tracking-[0.08em] text-[#8BA5A2]"><th class="px-5 py-4">No.</th><th class="px-5 py-4">Mitra Usaha</th><th class="px-5 py-4">Tenant</th></tr></thead>
                 <tbody class="divide-y divide-[#EEF3F1]">
                 @forelse($kerjaSamas as $index => $kerjaSama)
-                    <tr class="align-top hover:bg-[#FAFCFB]"><td class="px-5 py-4 font-semibold text-[#365F65]">{{ $index+1 }}</td><td class="px-5 py-4 min-w-[190px]"><div class="font-semibold text-[#365F65]">{{ $kerjaSama->mitra_usaha }}</div><div class="mt-1 text-xs text-[#8BA5A2]">Nomor Kerja Sama: {{ $kerjaSama->nomor_kerja_sama }}</div><div class="mt-1 text-xs text-[#8BA5A2]">Pengajuan: {{ optional($kerjaSama->tanggal_pengajuan)->format('d M Y') }}</div></td>
-                    <td class="min-w-[430px] px-3 py-3"><div class="space-y-2">
-                        @forelse($kerjaSama->brands as $brand)
-                            <details class="overflow-hidden rounded-xl border border-[#DCE6E4]"><summary class="flex cursor-pointer list-none items-center justify-between bg-[#F0F6F4] px-3 py-3"><span class="font-semibold text-[#365F65]">{{ $brand->nama_brand }} <span class="ml-2 rounded-full bg-white px-2 py-1 text-xs font-normal text-[#78918E]">{{ $brand->tenants->count() }} Tenant</span></span><span class="flex items-center gap-3 text-xs text-[#8BA5A2]"><span>{{ $brand->jenis_usaha }}</span><a href="{{ route('tenant.brand.show',$brand) }}" title="Detail Brand" class="text-[#28747A]" onclick="event.stopPropagation()"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75-6.75-9.75-6.75S2.25 12 2.25 12z"/><circle cx="12" cy="12" r="2.5"/></svg></a><a href="{{ route('tenant.brand.edit',$brand) }}" title="Edit Brand" class="text-amber-600" onclick="event.stopPropagation()"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z"/></svg></a><form method="POST" action="{{ route('tenant.brand.destroy',$brand) }}" onsubmit="return confirm('Hapus brand dan tenant di dalamnya?')">@csrf @method('DELETE')<button title="Hapus Brand" class="text-red-500"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H5L5 6"/></svg></button></form></span></summary><div class="divide-y px-3">@forelse($brand->tenants as $tenant)<div class="flex flex-wrap items-center justify-between gap-3 py-3"><div class="min-w-[150px] text-sm font-medium text-[#365F65]">{{ $tenant->nama_tenant }} <span class="ml-2 text-xs text-[#8BA5A2]">⌖ {{ $tenant->lokasi->kode_ruang ?? 'Belum ada lokasi' }}</span></div><div class="flex items-center gap-2"><a href="{{ route('tenant.show',$tenant) }}" title="Detail Tenant" class="text-[#28747A]"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75 6.75-9.75 6.75S2.25 12 2.25 12z"/><circle cx="12" cy="12" r="2.5"/></svg></a><a href="{{ route('tenant.edit',$tenant) }}" title="Edit Tenant" class="text-amber-600"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z"/></svg></a><form method="POST" action="{{ route('tenant.destroy',$tenant) }}" onsubmit="return confirm('Hapus tenant ini? Penghapusan ditolak jika memiliki kontrak atau BA final.')">@csrf @method('DELETE')<button title="Hapus Tenant" class="text-red-500"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H5L5 6"/></svg></button></form></div></div>@empty<div class="py-3 text-xs text-[#8BA5A2]">Belum ada tenant.</div>@endforelse</div></details>
-                        @empty<div class="rounded-xl border border-dashed border-[#DCE6E4] p-4 text-sm text-[#8BA5A2]">Belum ada brand untuk mitra ini.</div>@endforelse
-                    </div></td><td class="px-5 py-4"><div class="flex justify-center gap-2"><a href="{{ route('tenant.mitra.show',$kerjaSama) }}" title="Detail Mitra" class="flex h-9 w-9 items-center justify-center rounded-lg bg-[#F3F6F5] text-[#28747A]"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75 6.75-9.75 6.75S2.25 12 2.25 12z"/><circle cx="12" cy="12" r="2.5"/></svg></a>@if($kerjaSama->brands->isEmpty())<a href="{{ route('tenant.create',['kerja_sama_id'=>$kerjaSama->id]) }}" title="Tambah Brand" class="flex h-9 items-center rounded-lg bg-[#365F65] px-3 text-xs font-semibold text-white">Tambah Brand</a>@else<a href="{{ route('tenant.create',['kerja_sama_id'=>$kerjaSama->id]) }}" title="Tambah Brand" class="flex h-9 items-center rounded-lg border border-[#DCE6E4] px-3 text-xs font-semibold text-[#365F65]">+ Brand</a>@endif</div></td></tr>
-                @empty<tr><td colspan="4" class="px-5 py-16 text-center text-sm text-[#8BA5A2]">Belum ada data mitra usaha.</td></tr>@endforelse
+                    <tr class="align-top hover:bg-[#FAFCFB]">
+                        <td class="px-5 py-4 font-semibold text-[#365F65]">{{ $index+1 }}</td>
+                        <td class="px-5 py-4 min-w-[190px]">
+                            <div class="font-semibold text-[#365F65]">{{ $kerjaSama->mitra_usaha }}</div>
+                            <div class="mt-1 text-xs text-[#8BA5A2]">{{ $kerjaSama->nomor_kerja_sama }}</div>
+                            <div class="mt-1 text-xs text-[#8BA5A2]">{{ $kerjaSama->tenants->count() }} tenant</div>
+                        </td>
+                        <td class="min-w-[520px] px-3 py-3">
+                            <div class="divide-y divide-[#EEF3F1] rounded-xl border border-[#DCE6E4]">
+                                @forelse($kerjaSama->tenants as $tenant)
+                                    <div class="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
+                                        <div class="min-w-[170px]">
+                                            <div class="text-sm font-semibold text-[#365F65]">{{ $tenant->nama_tampilan }}</div>
+                                            <div class="mt-0.5 text-xs text-[#8BA5A2]">⌖ {{ $tenant->lokasi?->kode_tampilan ?? ($tenant->lokasi?->kode_ruang ?? 'Belum ada lokasi') }}</div>
+                                        </div>
+                                        <div class="flex items-center gap-3">
+                                            @if($tenant->dataLengkap())
+                                                <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">Data lengkap</span>
+                                            @else
+                                                <a href="{{ route('tenant.edit',$tenant) }}" class="whitespace-nowrap rounded-lg bg-[#365F65] px-3 py-2 text-xs font-semibold text-white">Isi Data Tenant</a>
+                                            @endif
+                                            <a href="{{ route('tenant.show',$tenant) }}" title="Detail Tenant" class="text-[#28747A]"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75 6.75-9.75 6.75S2.25 12 2.25 12z"/><circle cx="12" cy="12" r="2.5"/></svg></a>
+                                            <a href="{{ route('tenant.edit',$tenant) }}" title="Edit Data Tenant" class="text-amber-600"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z"/></svg></a>
+                                        </div>
+                                    </div>
+                                @empty
+                                    <div class="p-4 text-sm text-[#8BA5A2]">Belum ada tenant. Tambahkan di menu <a href="{{ route('kerja-sama.create',['kerja_sama_id'=>$kerjaSama->id]) }}" class="font-semibold text-[#365F65] underline">Kerja Sama</a>.</div>
+                                @endforelse
+                            </div>
+                        </td>
+                    </tr>
+                @empty<tr><td colspan="3" class="px-5 py-16 text-center text-sm text-[#8BA5A2]">Belum ada data mitra usaha. Tambahkan lewat menu Kerja Sama.</td></tr>@endforelse
                 </tbody>
             </table>
 

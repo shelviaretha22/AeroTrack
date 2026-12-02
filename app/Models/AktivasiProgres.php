@@ -24,6 +24,7 @@ class AktivasiProgres extends Model
 
     protected $fillable = [
         'kerja_sama_id',
+        'tenant_id',
         'kontrak_fisik_status',
         'kontrak_fisik_catatan',
         'kontrak_fisik_updated_at',
@@ -46,13 +47,22 @@ class AktivasiProgres extends Model
         return $this->belongsTo(KerjaSama::class);
     }
 
-    /**
-     * Menerbitkan nomor konsumen otomatis (format NK-00001) bila belum ada.
-     * Dipanggil saat aktivasi disetujui; aman dipanggil berulang.
-     */
-    public static function terbitkanNomorKonsumen(int $kerjaSamaId): string
+    public function tenant(): BelongsTo
     {
-        $progres = static::firstOrNew(['kerja_sama_id' => $kerjaSamaId]);
+        return $this->belongsTo(Tenant::class);
+    }
+
+    /**
+     * Menerbitkan nomor konsumen otomatis (format NK-00001) untuk SATU tenant
+     * bila belum ada. Dipanggil saat aktivasi tenant disetujui; aman dipanggil
+     * berulang.
+     */
+    public static function terbitkanNomorKonsumen(int $tenantId): string
+    {
+        $tenant = Tenant::findOrFail($tenantId);
+
+        $progres = static::firstOrNew(['tenant_id' => $tenant->id]);
+        $progres->kerja_sama_id = $tenant->kerja_sama_id;
 
         if (filled($progres->nomor_konsumen)) {
             return $progres->nomor_konsumen;

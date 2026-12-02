@@ -73,33 +73,41 @@ class KerjaSama extends Model
         );
     }
 
-    /**
-     * Mengambil satu pengajuan aktivasi terbaru.
-     */
-    public function aktivasi(): HasOne
+    /** Seluruh lokasi milik semua tenant dalam mitra ini. */
+    public function lokasis()
     {
-        return $this->hasOne(Aktivasi::class)->latestOfMany();
+        return $this->hasManyThrough(
+            Lokasi::class,
+            Tenant::class,
+            'kerja_sama_id',
+            'tenant_id',
+            'id',
+            'id'
+        );
+    }
+
+    /** Seluruh kontrak (satu per tenant) dalam mitra ini. */
+    public function kontraks(): HasMany
+    {
+        return $this->hasMany(Kontrak::class);
     }
 
     /**
-     * Mengambil seluruh riwayat pengajuan aktivasi.
+     * Seluruh pengajuan aktivasi dari semua tenant mitra ini.
+     * Aktivasi sendiri berjalan per tenant (lihat Tenant::aktivasi()).
      */
     public function aktivasis(): HasMany
     {
         return $this->hasMany(Aktivasi::class);
     }
 
-    /**
-     * Progres Kontrak Fisik dan Kontrak Sistem.
-     */
-    public function progres(): HasOne
+    /** Progres per tenant (nomor konsumen, catatan kontrak fisik). */
+    public function progresTenants(): HasMany
     {
-        return $this->hasOne(AktivasiProgres::class);
+        return $this->hasMany(AktivasiProgres::class);
     }
 
-    /**
-     * Riwayat perubahan pada halaman Aktivasi.
-     */
+    /** Riwayat perubahan Aktivasi seluruh tenant mitra ini. */
     public function aktivasiRiwayats(): HasMany
     {
         return $this->hasMany(AktivasiRiwayat::class)->latest();
@@ -118,23 +126,25 @@ class KerjaSama extends Model
     // diisi manual).
     // ---------------------------------------------------------------
 
-    public const POSISI_KONTRAK_FISIK = [
-        'BA Belum Dibuat',
-        'BA Belum TTD',
-        'BA Selesai',
-        'Kontrak Dalam Proses',
-        'Kontrak Selesai',
-    ];
+    // Status Aktivasi dihitung PER TENANT (lihat Tenant). Konstanta ini
+    // dipertahankan sebagai alias agar kode lama tetap berjalan.
+    public const POSISI_KONTRAK_FISIK = Tenant::POSISI_KONTRAK_FISIK;
 
-    public const STATUS_KONTRAK_SISTEM = ['Belum Aktif', 'Aktif'];
+    public const STATUS_KONTRAK_SISTEM = Tenant::STATUS_KONTRAK_SISTEM;
 
-    public const STATUS_AKTIVASI = [
-        'Menunggu BA',
-        'Belum Diajukan',
-        'Menunggu Keputusan',
-        'Disetujui',
-        'Ditolak',
-    ];
+    public const STATUS_AKTIVASI = Tenant::STATUS_AKTIVASI;
+
+    /** Periode kerja sama mengikuti tenant (kolom lama di mitra bisa kosong). */
+    public function getTanggalMulaiEfektifAttribute()
+    {
+        return $this->tanggal_mulai ?? $this->tenants->pluck('tanggal_mulai')->filter()->min();
+    }
+
+    /** Tanggal berakhir paling awal di antara tenant mitra ini. */
+    public function getTanggalBerakhirEfektifAttribute()
+    {
+        return $this->tanggal_berakhir ?? $this->tenants->pluck('tanggal_berakhir')->filter()->min();
+    }
 
     public function baTersedia(): bool
     {
@@ -158,79 +168,59 @@ class KerjaSama extends Model
         return $this->baFinalTersedia() ? 'BA Selesai' : 'BA Belum TTD';
     }
 
-    /** Posisi proses BA dan kontrak fisik. */
-    public function posisiKontrakFisik(): string
+    /** Semua tenant sudah punya data lengkap dan lokasi (syarat membuat BA). */
+    public function siapDibuatkanBa(): bool
     {
-        $kontrak = $this->kontrakTerbaru;
+        $tenants = $this->tenants;
 
-        if ($kontrak) {
-            // Kontrak dianggap selesai bila dokumen final sudah diunggah.
-            // Status kontrak sendiri berubah menjadi Aktif/Nonaktif (bukan
-            // "Selesai") setelah upload, jadi jangan dipakai sebagai penanda.
-            return $kontrak->finalTersedia()
-                ? 'Kontrak Selesai'
-                : 'Kontrak Dalam Proses';
-        }
-
-        return $this->statusBa();
+        return $tenants->isNotEmpty()
+            && $tenants->every(fn ($t) => $t->dataLengkap() && $t->lokasi);
     }
 
-    /** Aktif otomatis setelah Commercial pusat menyetujui aktivasi. */
-    public function statusKontrakSistem(): string
+    /** Alasan BA belum bisa dibuat (null bila sudah siap). */
+    public function alasanBaTerkunci(): ?string
     {
-        return $this->aktivasi?->status === 'Disetujui'
-            ? 'Aktif'
-            : 'Belum Aktif';
-    }
+        $tenants = $this->tenants;
 
-    public function statusAktivasi(): string
-    {
-        if ($this->aktivasi) {
-            return $this->aktivasi->status;
+        if ($tenants->isEmpty()) {
+            return 'Belum ada tenant pada mitra ini.';
         }
 
-        return $this->baTersedia() ? 'Belum Diajukan' : 'Menunggu BA';
+        $belumData = $tenants->reject(fn ($t) => $t->dataLengkap());
+        if ($belumData->isNotEmpty()) {
+            return 'Data tenant belum lengkap: '
+                . $belumData->map(fn ($t) => $t->nama_tampilan)->implode(', ') . '.';
+        }
+
+        $belumLokasi = $tenants->reject(fn ($t) => $t->lokasi);
+        if ($belumLokasi->isNotEmpty()) {
+            return 'Lokasi belum dipilih: '
+                . $belumLokasi->map(fn ($t) => $t->nama_tampilan)->implode(', ') . '.';
+        }
+
+        return null;
+    }
+
+    /** Ringkasan untuk satu mitra: berapa tenant yang sistemnya sudah aktif. */
+    public function jumlahTenantAktif(): int
+    {
+        return $this->tenants->filter(fn ($t) => $t->statusKontrakSistem() === 'Aktif')->count();
     }
 
     /**
-     * Lima tahap progres dari BA sampai Kontrak Sistem aktif.
-     * Dipakai untuk diagram progres di halaman Aktivasi.
-     * status: done | todo | rejected
+     * Nomor kerja sama berikutnya untuk tenant baru pada mitra ini.
+     * Awalan sama dengan nomor mitra, akhiran berbeda: KS-001-01, KS-001-02, ...
      */
-    public function tahapProgres(): array
+    public function nomorKerjaSamaTenantBerikutnya(): string
     {
-        $fisik = $this->posisiKontrakFisik();
-        $aktivasi = $this->statusAktivasi();
+        $awalan = $this->nomor_kerja_sama ?: sprintf('KS-%03d', $this->id);
 
-        $ya = fn (bool $ok) => $ok ? 'done' : 'todo';
+        $terakhir = Tenant::where('kerja_sama_id', $this->id)
+            ->whereNotNull('nomor_kerja_sama')
+            ->pluck('nomor_kerja_sama')
+            ->map(fn ($n) => preg_match('/-(\d+)$/', (string) $n, $m) ? (int) $m[1] : 0)
+            ->max() ?? 0;
 
-        return [
-            [
-                'label' => 'BA dibuat',
-                'status' => $ya($fisik !== 'BA Belum Dibuat'),
-            ],
-            [
-                'label' => 'BA ditandatangani',
-                'status' => $ya(in_array($fisik, [
-                    'BA Selesai', 'Kontrak Dalam Proses', 'Kontrak Selesai',
-                ], true)),
-            ],
-            [
-                'label' => 'Kontrak selesai',
-                'status' => $ya($fisik === 'Kontrak Selesai'),
-            ],
-            [
-                'label' => 'Aktivasi diajukan',
-                'status' => $ya(in_array($aktivasi, [
-                    'Menunggu Keputusan', 'Disetujui', 'Ditolak',
-                ], true)),
-            ],
-            [
-                'label' => 'Sistem aktif',
-                'status' => $aktivasi === 'Disetujui'
-                    ? 'done'
-                    : ($aktivasi === 'Ditolak' ? 'rejected' : 'todo'),
-            ],
-        ];
+        return $awalan . '-' . str_pad((string) ($terakhir + 1), 2, '0', STR_PAD_LEFT);
     }
 }

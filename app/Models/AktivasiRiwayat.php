@@ -9,6 +9,7 @@ class AktivasiRiwayat extends Model
 {
     protected $fillable = [
         'kerja_sama_id',
+        'tenant_id',
         'user_id',
         'komponen',
         'keterangan',
@@ -22,5 +23,10 @@ class AktivasiRiwayat extends Model
     public function kerjaSama(): BelongsTo
     {
         return $this->belongsTo(KerjaSama::class);
+    }
+
+    public function tenant(): BelongsTo
+    {
+        return $this->belongsTo(Tenant::class);
     }
 }

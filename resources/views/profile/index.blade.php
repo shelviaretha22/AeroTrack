@@ -181,7 +181,7 @@
         @forelse ($aktivitasTerakhir as $r)
             @php
                 $warnaTitik = ['Kontrak Fisik' => 'bg-[#527D82]', 'Kontrak Sistem' => 'bg-[#6C8EBF]', 'Aktivasi' => 'bg-[#D6A14D]'][$r->komponen] ?? 'bg-[#8BA5A2]';
-                $ks = $r->kerjaSama;
+                $ks = $r->tenant;
             @endphp
             <div class="relative flex gap-4 pb-5 last:pb-0">
                 @unless ($loop->last)
@@ -195,7 +195,7 @@
                         <span class="rounded-full bg-[#F3F6F5] px-2 py-0.5 font-medium text-[#527D82]">{{ $r->komponen }}</span>
                         @if ($ks)
                             <a href="{{ route('aktivasi.show', $ks->id) }}" class="font-semibold text-[#527D82] hover:underline">
-                                {{ $ks->mitra_usaha ?: 'KS-' . str_pad($ks->id, 4, '0', STR_PAD_LEFT) }}
+                                {{ $ks->nama_tampilan }} · {{ $ks->nomor_kerja_sama_tampil }}
                             </a>
                         @endif
                         <span title="{{ $r->created_at->format('d M Y H:i') }}">{{ $r->created_at->locale('id')->diffForHumans() }}</span>

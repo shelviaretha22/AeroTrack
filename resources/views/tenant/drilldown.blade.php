@@ -127,10 +127,6 @@
                                 Mitra Usaha
                             </th>
 
-                            <th class="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-[#8BA5A2]">
-                                Jenis Usaha
-                            </th>
-
                             <th class="px-5 py-4 text-center text-[10px] font-bold uppercase tracking-wider text-[#8BA5A2]">
                                 Aksi
                             </th>
@@ -204,7 +200,7 @@
                                     @else
 
                                         <a
-                                            href="{{ route('tenant.create', ['kerja_sama_id' => $item->id]) }}"
+                                            href="{{ route('kerja-sama.create', ['kerja_sama_id' => $item->id]) }}"
                                             class="inline-flex items-center rounded-lg bg-[#365F65] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#2F5358]"
                                         >
                                             Input Tenant
@@ -222,14 +218,6 @@
 
                                 <td class="px-5 py-4 text-sm text-[#527D82]">
                                     {{ $item->mitra_usaha ?: '-' }}
-                                </td>
-
-                                <td class="px-5 py-4">
-
-                                    <span class="inline-flex rounded-lg bg-[#E8F0EE] px-2.5 py-1 text-xs font-semibold text-[#527D82]">
-                                        {{ $item->jenis_usaha ?: '-' }}
-                                    </span>
-
                                 </td>
 
                                 <td class="px-5 py-4 text-center">

@@ -349,6 +349,7 @@
                             <td class="px-4 py-2 text-[#527D82]">
                                 <a href="{{ route('aktivasi.show', $b['id']) }}" class="hover:underline">{{ $b['mitra'] }}</a>
                                 @if ($b['brand'])<span class="text-[#8BA5A2]"> · {{ $b['brand'] }}</span>@endif
+                                <span class="block text-[11px] text-[#8BA5A2]">{{ $b['nomor_ks'] }}</span>
                             </td>
                             <td class="whitespace-nowrap px-4 py-2 text-[#527D82]">{{ $b['kode_ruang'] ?: '-' }}</td>
                             <td class="px-4 py-2">{!! $badge($b['status']) !!}</td>

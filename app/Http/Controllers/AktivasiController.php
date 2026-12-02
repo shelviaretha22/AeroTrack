@@ -8,7 +8,7 @@ use App\Models\Aktivasi;
 use App\Models\AktivasiProgres;
 use App\Models\AktivasiRiwayat;
 use App\Models\AuditLog;
-use App\Models\KerjaSama;
+use App\Models\Tenant;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -19,113 +19,97 @@ use Throwable;
 class AktivasiController extends Controller
 {
     /**
-     * Menampilkan kerja sama yang BA-nya sudah tersedia.
+     * Daftar Aktivasi. Satu baris = satu TENANT. Dua tenant dari PT yang
+     * sama tampil sebagai dua aktivasi terpisah dan berjalan masing-masing.
      */
     public function index(Request $request)
     {
-        
-        $semuaData = KerjaSama::with([
-            'tenant',
-            'lokasi.tenant',
+        $semuaData = Tenant::with([
+            'kerjaSama',
+            'brand',
+            'lokasi',
             'aktivasi',
-            'kontrakTerbaru',
-            'brands.tenants.lokasi',
+            'progres',
+            'kontraks',
         ])
             ->latest()
             ->get();
 
-
         $dataAktivasi = $semuaData;
 
         if ($request->filled('search')) {
-            $keyword = strtolower(trim($request->search));
+            $keyword = mb_strtolower(trim($request->search));
 
-            $dataAktivasi = $dataAktivasi->filter(
-                function ($kerjaSama) use ($keyword) {
-                    $dataCari = [
-                        $kerjaSama->aktivasi?->nomor_pengajuan,
-                        $kerjaSama->mitra_usaha,
-                        $kerjaSama->brand,
-                        $kerjaSama->tenant?->nama_tenant,
-                        (string) $kerjaSama->id,
-                    ];
+            $dataAktivasi = $dataAktivasi->filter(function (Tenant $tenant) use ($keyword) {
+                $dataCari = [
+                    $tenant->aktivasi?->nomor_pengajuan,
+                    $tenant->kerjaSama?->mitra_usaha,
+                    $tenant->nama_tampilan,
+                    $tenant->nomor_kerja_sama,
+                    $tenant->kerjaSama?->nomor_kerja_sama,
+                    $tenant->progres?->nomor_konsumen,
+                ];
 
-                    foreach ($dataCari as $nilai) {
-                        if (
-                            $nilai !== null &&
-                            str_contains(
-                                strtolower((string) $nilai),
-                                $keyword
-                            )
-                        ) {
-                            return true;
-                        }
+                foreach ($dataCari as $nilai) {
+                    if ($nilai !== null && str_contains(mb_strtolower((string) $nilai), $keyword)) {
+                        return true;
                     }
-
-                    return false;
                 }
-            );
+
+                return false;
+            });
         }
 
         if ($request->filled('kontrak_fisik')) {
             $dataAktivasi = $dataAktivasi->filter(
-                fn ($ks) => $ks->posisiKontrakFisik()
-                    === $request->kontrak_fisik
+                fn ($t) => $t->posisiKontrakFisik() === $request->kontrak_fisik
             );
         }
 
         if ($request->filled('kontrak_sistem')) {
             $dataAktivasi = $dataAktivasi->filter(
-                fn ($ks) => $ks->statusKontrakSistem()
-                    === $request->kontrak_sistem
+                fn ($t) => $t->statusKontrakSistem() === $request->kontrak_sistem
             );
         }
 
         if ($request->filled('status')) {
             $dataAktivasi = $dataAktivasi->filter(
-                fn ($ks) => $ks->statusAktivasi() === $request->status
+                fn ($t) => $t->statusAktivasi() === $request->status
             );
         }
 
         /*
          * DATA DIAGRAM
-         * Dihitung dari seluruh kerja sama, tidak terpengaruh filter tabel.
+         * Dihitung dari seluruh tenant, tidak terpengaruh filter tabel.
          */
-        $perAktivasi = collect(KerjaSama::STATUS_AKTIVASI)->mapWithKeys(
+        $perAktivasi = collect(Tenant::STATUS_AKTIVASI)->mapWithKeys(
             fn ($status) => [
-                $status => $semuaData
-                    ->filter(fn ($ks) => $ks->statusAktivasi() === $status)
-                    ->count(),
+                $status => $semuaData->filter(fn ($t) => $t->statusAktivasi() === $status)->count(),
             ]
         );
 
-        $perKontrakFisik = collect(KerjaSama::POSISI_KONTRAK_FISIK)->mapWithKeys(
+        $perKontrakFisik = collect(Tenant::POSISI_KONTRAK_FISIK)->mapWithKeys(
             fn ($posisi) => [
-                $posisi => $semuaData
-                    ->filter(fn ($ks) => $ks->posisiKontrakFisik() === $posisi)
-                    ->count(),
+                $posisi => $semuaData->filter(fn ($t) => $t->posisiKontrakFisik() === $posisi)->count(),
             ]
         );
 
+        // Setiap tenant dihitung satu kali di terminal tempat lokasinya berada.
         $perTerminal = $semuaData
-            ->groupBy(fn ($ks) => $ks->lokasi?->terminal ?: 'Belum ada lokasi')
+            ->groupBy(fn (Tenant $t) => $t->lokasi?->terminal ?: 'Belum ada lokasi')
             ->map(fn ($grup) => [
                 'total' => $grup->count(),
-                'aktif' => $grup
-                    ->filter(fn ($ks) => $ks->statusKontrakSistem() === 'Aktif')
-                    ->count(),
-                'menunggu' => $grup
-                    ->filter(fn ($ks) => $ks->statusAktivasi() === 'Menunggu Keputusan')
-                    ->count(),
+                'aktif' => $grup->filter(fn ($t) => $t->statusKontrakSistem() === 'Aktif')->count(),
+                'menunggu' => $grup->filter(fn ($t) => $t->statusAktivasi() === 'Menunggu Keputusan')->count(),
             ])
             ->sortKeys();
 
-        // Kontrak sistem yang sudah aktif dan akan berakhir dalam 90 hari
+        // Tenant yang sudah aktif dan masa kerja samanya berakhir dalam 90 hari
         // (atau sudah lewat), diurutkan dari yang paling mendesak.
         $segeraBerakhir = $semuaData
-            ->filter(fn ($ks) => $ks->tanggal_berakhir
-                && $ks->statusKontrakSistem() === 'Aktif'
-                && $ks->tanggal_berakhir->lte(now()->addDays(90)))
+            ->filter(fn (Tenant $t) => $t->tanggal_berakhir
+                && $t->statusAktivasi() === 'Disetujui'
+                && $t->tanggal_berakhir->lte(now()->addDays(90)))
             ->sortBy('tanggal_berakhir')
             ->take(5)
             ->values();
@@ -137,93 +121,93 @@ class AktivasiController extends Controller
             'segeraBerakhir' => $segeraBerakhir,
             'dataAktivasi' => $dataAktivasi->values(),
             'totalAktivasi' => $semuaData->count(),
-            'menunggu' => $semuaData->filter(
-                fn ($ks) => $ks->statusAktivasi() === 'Menunggu Keputusan'
-            )->count(),
-            'disetujui' => $semuaData->filter(
-                fn ($ks) => $ks->statusAktivasi() === 'Disetujui'
-            )->count(),
-            'sistemAktif' => $semuaData->filter(
-                fn ($ks) => $ks->statusKontrakSistem() === 'Aktif'
-            )->count(),
-            'opsiKontrakFisik' => KerjaSama::POSISI_KONTRAK_FISIK,
-            'opsiKontrakSistem' => KerjaSama::STATUS_KONTRAK_SISTEM,
-            'opsiAktivasi' => KerjaSama::STATUS_AKTIVASI,
+            'menunggu' => $semuaData->filter(fn ($t) => $t->statusAktivasi() === 'Menunggu Keputusan')->count(),
+            'disetujui' => $semuaData->filter(fn ($t) => $t->statusAktivasi() === 'Disetujui')->count(),
+            'sistemAktif' => $semuaData->filter(fn ($t) => $t->statusKontrakSistem() === 'Aktif')->count(),
+            'opsiKontrakFisik' => Tenant::POSISI_KONTRAK_FISIK,
+            'opsiKontrakSistem' => Tenant::STATUS_KONTRAK_SISTEM,
+            'opsiAktivasi' => Tenant::STATUS_AKTIVASI,
         ]);
     }
 
     /**
-     * Halaman Detail: tiga bagian per Kerja Sama.
+     * Halaman Detail Aktivasi satu tenant.
      */
-    public function show(KerjaSama $kerjaSama)
+    public function show(Tenant $tenant)
     {
-        $kerjaSama->load([
-            'tenant',
-            'lokasi.tenant',
+        $tenant->load([
+            'kerjaSama',
+            'brand',
+            'lokasi',
             'aktivasi',
             'aktivasis' => fn ($q) => $q->orderByDesc('id'),
             'progres',
-            'kontrakTerbaru',
+            'kontraks',
             'aktivasiRiwayats.user',
         ]);
 
+        $saudara = Tenant::with(['brand', 'aktivasi'])
+            ->where('kerja_sama_id', $tenant->kerja_sama_id)
+            ->where('id', '!=', $tenant->id)
+            ->orderBy('id')
+            ->get();
+
         return view('aktivasi.show', [
-            'kerjaSama' => $kerjaSama,
-            'tenant' => $kerjaSama->tenant,
-            'lokasi' => $kerjaSama->lokasi,
-            'progres' => $kerjaSama->progres,
-            'kontrak' => $kerjaSama->kontrakTerbaru,
+            'tenant' => $tenant,
+            'kerjaSama' => $tenant->kerjaSama,
+            'saudara' => $saudara,
+            'progres' => $tenant->progres,
+            'kontrak' => $tenant->kontraks->sortByDesc('id')->first(),
+            'tahapBerjalan' => $tenant->tahapBerjalan(),
         ]);
     }
 
     /**
-     * Catatan perkembangan Kontrak Fisik.
+     * Catatan perkembangan Kontrak Fisik satu tenant.
      * Posisi BA/kontrak dihitung otomatis dari data.
      */
-    public function updateKontrakFisik(
-        Request $request,
-        KerjaSama $kerjaSama
-    ) {
+    public function updateKontrakFisik(Request $request, Tenant $tenant)
+    {
+        $tenant->loadMissing('kerjaSama');
+
+        if (!$tenant->baTersedia()) {
+            return back()->with(
+                'error',
+                'Belum dapat diproses. Buat Berita Acara (tahap 1) terlebih dahulu.'
+            );
+        }
+
         $validated = $request->validate([
             'kontrak_fisik_catatan' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        DB::transaction(function () use ($kerjaSama, $validated) {
-            $progres = AktivasiProgres::firstOrNew([
-                'kerja_sama_id' => $kerjaSama->id,
-            ]);
-
-            $progres->kontrak_fisik_catatan =
-                $validated['kontrak_fisik_catatan'] ?? null;
+        DB::transaction(function () use ($tenant, $validated) {
+            $progres = AktivasiProgres::firstOrNew(['tenant_id' => $tenant->id]);
+            $progres->kerja_sama_id = $tenant->kerja_sama_id;
+            $progres->kontrak_fisik_catatan = $validated['kontrak_fisik_catatan'] ?? null;
             $progres->kontrak_fisik_updated_at = now();
             $progres->save();
 
-            $this->catatRiwayat(
-                $kerjaSama->id,
-                'Kontrak Fisik',
-                'Catatan perkembangan diperbarui.'
-            );
+            $this->catatRiwayat($tenant, 'Kontrak Fisik', 'Catatan perkembangan diperbarui.');
         });
 
         return redirect()
-            ->route('aktivasi.show', $kerjaSama->id)
+            ->route('aktivasi.show', $tenant->id)
             ->with('success', 'Catatan Kontrak Fisik berhasil disimpan.');
     }
 
-    private function catatRiwayat(
-        int $kerjaSamaId,
-        string $komponen,
-        string $keterangan
-    ): void {
+    private function catatRiwayat(Tenant $tenant, string $komponen, string $keterangan): void
+    {
         AktivasiRiwayat::create([
-            'kerja_sama_id' => $kerjaSamaId,
+            'kerja_sama_id' => $tenant->kerja_sama_id,
+            'tenant_id' => $tenant->id,
             'user_id' => Auth::id(),
             'komponen' => $komponen,
-            'keterangan' => $keterangan,
+            'keterangan' => '[' . ($tenant->nomor_kerja_sama ?: $tenant->nama_tampilan) . '] ' . $keterangan,
         ]);
 
         // Salinan ke audit log pusat (ikut IP dan perangkat).
-        AuditLog::catat('Aktivasi', 'Perubahan ' . $komponen, $keterangan);
+        AuditLog::catat('Aktivasi', 'Perubahan ' . $komponen, $tenant->nama_tampilan . ': ' . $keterangan);
     }
 
     /**
@@ -262,9 +246,11 @@ class AktivasiController extends Controller
     }
 
     /**
-     * Membuat pengajuan aktivasi baru dan PDF secara otomatis.
+     * Membuat pengajuan aktivasi baru untuk SATU tenant dan PDF-nya.
+     * Syaratnya hanya BA final (sudah ditandatangani) sudah diunggah; kontrak
+     * boleh diselesaikan lebih dulu maupun sesudahnya.
      */
-    public function requestAktivasi(Request $request, $kerjaSamaId)
+    public function requestAktivasi(Request $request, $tenantId)
     {
         $validated = $request->validate([
             'nama_penandatangan' => ['required', 'string', 'max:150'],
@@ -296,66 +282,51 @@ class AktivasiController extends Controller
             $pathTtd = $this->simpanTtd($request);
 
             $aktivasi = DB::transaction(function () use (
-                $kerjaSamaId,
+                $tenantId,
                 $validated,
-                $pathTtd,
-                $request
+                $pathTtd
             ) {
-                $kerjaSama = KerjaSama::with([
-                    'tenant',
-                    'lokasi',
-                ])
+                $tenant = Tenant::with(['kerjaSama', 'brand', 'lokasi'])
                     ->lockForUpdate()
-                    ->findOrFail($kerjaSamaId);
+                    ->findOrFail($tenantId);
 
-                if (!$kerjaSama->baTersedia()) {
+                if (!$tenant->baTersedia()) {
                     throw new \RuntimeException(
-                        'Pengajuan belum dapat dibuat karena dokumen BA belum tersedia.'
+                        'Belum dapat diajukan: Berita Acara belum dibuat.'
                     );
                 }
 
-                if (!$kerjaSama->tenant || !$kerjaSama->lokasi) {
+                if (!$tenant->baFinalTersedia()) {
                     throw new \RuntimeException(
-                        'Data tenant atau lokasi belum lengkap.'
+                        'Belum dapat diajukan: BA yang sudah ditandatangani belum diunggah.'
                     );
                 }
 
-                $pengajuanTerakhir = Aktivasi::where(
-                    'kerja_sama_id',
-                    $kerjaSama->id
-                )
+                if (!$tenant->lokasi) {
+                    throw new \RuntimeException(
+                        'Lokasi tenant belum dipilih.'
+                    );
+                }
+
+                $pengajuanTerakhir = Aktivasi::where('tenant_id', $tenant->id)
                     ->orderByDesc('id')
                     ->first();
 
-                if (
-                    $pengajuanTerakhir &&
-                    $pengajuanTerakhir->status === 'Menunggu Keputusan'
-                ) {
-                    throw new \RuntimeException(
-                        'Pengajuan aktivasi masih menunggu keputusan.'
-                    );
+                if ($pengajuanTerakhir && $pengajuanTerakhir->status === 'Menunggu Keputusan') {
+                    throw new \RuntimeException('Pengajuan aktivasi masih menunggu keputusan.');
                 }
 
-                if (
-                    $pengajuanTerakhir &&
-                    $pengajuanTerakhir->status === 'Disetujui'
-                ) {
-                    throw new \RuntimeException(
-                        'Pengajuan sudah disetujui dan tidak dapat diajukan ulang.'
-                    );
+                if ($pengajuanTerakhir && $pengajuanTerakhir->status === 'Disetujui') {
+                    throw new \RuntimeException('Pengajuan sudah disetujui dan tidak dapat diajukan ulang.');
                 }
 
-                if (
-                    $pengajuanTerakhir &&
-                    $pengajuanTerakhir->status !== 'Ditolak'
-                ) {
-                    throw new \RuntimeException(
-                        'Status pengajuan sebelumnya belum memungkinkan pengajuan baru.'
-                    );
+                if ($pengajuanTerakhir && $pengajuanTerakhir->status !== 'Ditolak') {
+                    throw new \RuntimeException('Status pengajuan sebelumnya belum memungkinkan pengajuan baru.');
                 }
 
                 $aktivasi = Aktivasi::create([
-                    'kerja_sama_id' => $kerjaSama->id,
+                    'kerja_sama_id' => $tenant->kerja_sama_id,
+                    'tenant_id' => $tenant->id,
                     'tanggal_pengajuan' => now()->toDateString(),
                     'status' => 'Menunggu Keputusan',
                     'ttd_commercial_path' => $pathTtd,
@@ -375,18 +346,15 @@ class AktivasiController extends Controller
                 return $aktivasi;
             });
 
-            $kerjaSama = KerjaSama::with([
-                'tenant',
-                'lokasi',
-            ])->findOrFail($kerjaSamaId);
+            $tenant = Tenant::with(['kerjaSama', 'brand', 'lokasi'])->findOrFail($tenantId);
 
             $pdf = Pdf::loadView(
                 'aktivasi.surat-pengajuan-pdf',
                 [
                     'aktivasi' => $aktivasi,
-                    'kerjaSama' => $kerjaSama,
-                    'tenant' => $kerjaSama->tenant,
-                    'lokasi' => $kerjaSama->lokasi,
+                    'kerjaSama' => $tenant->kerjaSama,
+                    'tenant' => $tenant,
+                    'tenants' => collect([$tenant]),
                     'ttdDataUri' => $this->ttdDataUri($aktivasi),
                 ]
             );
@@ -405,14 +373,14 @@ class AktivasiController extends Controller
             $aktivasi->save();
 
             $this->catatRiwayat(
-                (int) $kerjaSamaId,
+                $tenant,
                 'Aktivasi',
                 'Pengajuan ' . $aktivasi->nomor_pengajuan
                     . ' dibuat dengan status "Menunggu Keputusan".'
             );
 
             return redirect()
-                ->route('aktivasi.show', $kerjaSamaId)
+                ->route('aktivasi.show', $tenant->id)
                 ->with(
                     'success',
                     'Pengajuan aktivasi berhasil dibuat dan surat PDF sudah tersedia.'
@@ -545,19 +513,21 @@ class AktivasiController extends Controller
 
                 // Nomor konsumen terbit otomatis saat kontrak sistem aktif.
                 if ($data->status === 'Disetujui') {
-                    AktivasiProgres::terbitkanNomorKonsumen((int) $data->kerja_sama_id);
+                    AktivasiProgres::terbitkanNomorKonsumen((int) $data->tenant_id);
                 }
             });
 
+            $tenant = Tenant::findOrFail($aktivasi->tenant_id);
+
             $this->catatRiwayat(
-                (int) $aktivasi->kerja_sama_id,
+                $tenant,
                 'Aktivasi',
                 'Keputusan pengajuan ' . $aktivasi->nomor_pengajuan
                     . ' dicatat: ' . $validated['status'] . '.'
             );
 
             return redirect()
-                ->route('aktivasi.show', $aktivasi->kerja_sama_id)
+                ->route('aktivasi.show', $tenant->id)
                 ->with(
                     'success',
                     'Keputusan resmi berhasil dicatat.'

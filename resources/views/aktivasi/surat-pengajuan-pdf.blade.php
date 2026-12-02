@@ -121,34 +121,35 @@
 
     <table>
         <tr>
+            <td class="label">Nomor Kerja Sama</td>
+            <td>: {{ $tenant->nomor_kerja_sama_tampil }}</td>
+        </tr>
+        <tr>
             <td class="label">Mitra Usaha</td>
             <td>: {{ $kerjaSama->mitra_usaha ?? '-' }}</td>
         </tr>
         <tr>
-            <td class="label">Nama Brand</td>
-            <td>: {{ $kerjaSama->brand ?? '-' }}</td>
+            <td class="label">Tenant / Brand</td>
+            <td>: {{ $tenant->nama_tampilan }}</td>
         </tr>
         <tr>
             <td class="label">Jenis Usaha</td>
-            <td>: {{ $kerjaSama->jenis_usaha ?? '-' }}</td>
+            <td>: {{ $tenant->jenis_usaha ?: '-' }}</td>
         </tr>
         <tr>
             <td class="label">Bentuk Kerja Sama</td>
-            <td>: {{ $kerjaSama->bentuk_kerja_sama ?? '-' }}</td>
+            <td>: {{ $tenant->bentuk_kerja_sama ?? $kerjaSama->bentuk_kerja_sama ?? '-' }}</td>
         </tr>
+        @php $lokasiItem = $tenant->lokasi; @endphp
         <tr>
-            <td class="label">Nama Tenant</td>
-            <td>: {{ $tenant->nama_tenant ?? '-' }}</td>
-        </tr>
-        <tr>
-            <td class="label">Lokasi Tenant</td>
+            <td class="label">Lokasi</td>
             <td>:
-                @if ($lokasi)
-                    {{ $lokasi->kode_tampilan ?: '-' }}
-                    @if ($lokasi->terminal) — {{ $lokasi->terminal }} @endif
-                    @if ($lokasi->lokasi) ({{ $lokasi->lokasi }}) @endif
+                @if ($lokasiItem)
+                    {{ $lokasiItem->kode_tampilan ?: '-' }}
+                    @if ($lokasiItem->terminal) / {{ $lokasiItem->terminal }} @endif
+                    @if ($lokasiItem->lokasi) ({{ $lokasiItem->lokasi }}) @endif
                 @else
-                    -
+                    belum ditentukan
                 @endif
             </td>
         </tr>

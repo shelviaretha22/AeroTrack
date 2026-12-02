@@ -146,24 +146,8 @@
 
 
                 <div>
-                    <p class="text-xs font-semibold text-[#8BA5A2]">
-                        Brand
-                    </p>
-
-                    <p class="mt-1 text-sm font-semibold text-[#365F65]">
-                        {{ $kerjaSama->brand ?: '-' }}
-                    </p>
-                </div>
-
-
-                <div>
-                    <p class="text-xs font-semibold text-[#8BA5A2]">
-                        Jenis Usaha
-                    </p>
-
-                    <p class="mt-1 text-sm font-semibold text-[#365F65]">
-                        {{ $kerjaSama->jenis_usaha }}
-                    </p>
+                    <p class="text-xs font-semibold text-[#8BA5A2]">Nomor Kerja Sama</p>
+                    <p class="mt-1 text-sm font-semibold text-[#365F65]">{{ $kerjaSama->nomor_kerja_sama ?: '-' }}</p>
                 </div>
 
 
@@ -181,6 +165,65 @@
 
         </div>
 
+
+        {{-- DAFTAR TENANT (nama tenant = nama brand) --}}
+        <div class="bg-white rounded-2xl border border-[#DCE6E4] overflow-hidden mb-6" x-data="{ tambah: false }">
+            <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-5 border-b border-[#DCE6E4]">
+                <div>
+                    <h3 class="text-base font-bold text-[#365F65]">Tenant ({{ $kerjaSama->tenants->count() }})</h3>
+                    <p class="mt-1 text-xs text-[#8BA5A2]">Tambah, ubah nama, atau hapus tenant milik PT ini. Data lengkapnya diisi di menu Tenant.</p>
+                </div>
+                <button type="button" @click="tambah = !tambah" class="rounded-xl bg-[#365F65] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#2D5055]">+ Tambah Tenant</button>
+            </div>
+
+            @if (session('success'))<div class="mx-6 mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{{ session('success') }}</div>@endif
+            @if (session('error'))<div class="mx-6 mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{{ session('error') }}</div>@endif
+            @if ($errors->any())<div class="mx-6 mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">@foreach ($errors->all() as $e)<div>{{ $e }}</div>@endforeach</div>@endif
+
+            <form x-show="tambah" x-cloak method="POST" action="{{ route('kerja-sama.tenant.store', $kerjaSama->id) }}"
+                  class="m-6 grid grid-cols-1 gap-4 rounded-xl border border-[#E4ECEA] bg-[#F9FBFA] p-4 md:grid-cols-3">
+                @csrf
+                <div><label class="mb-1 block text-xs font-semibold text-[#365F65]">Nama Tenant / Brand *</label>
+                    <input required name="tenants[0][nama]" class="w-full rounded-xl border border-[#DCE6E4] bg-white px-3 py-2.5 text-sm"></div>
+                <div><label class="mb-1 block text-xs font-semibold text-[#365F65]">Jenis Usaha *</label>
+                    <select required name="tenants[0][jenis_usaha]" class="w-full rounded-xl border border-[#DCE6E4] bg-white px-3 py-2.5 text-sm">
+                        <option value="">Pilih</option>@foreach ($jenisUsaha as $j)<option value="{{ $j }}">{{ $j }}</option>@endforeach
+                    </select></div>
+                <div class="flex items-end"><button class="w-full rounded-xl bg-[#365F65] px-4 py-2.5 text-sm font-semibold text-white">Simpan Tenant</button></div>
+            </form>
+
+            <div class="divide-y divide-[#EDF1F0]">
+                @forelse ($kerjaSama->tenants as $tenant)
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-4" x-data="{ ubah: false }">
+                        <div x-show="!ubah">
+                            <div class="font-semibold text-[#365F65]">{{ $tenant->nama_tampilan }}</div>
+                            <div class="mt-0.5 text-xs font-semibold text-[#527D82]">No. Kerja Sama {{ $tenant->nomor_kerja_sama_tampil }}</div>
+                            <div class="mt-0.5 text-xs text-[#8BA5A2]">{{ $tenant->jenis_usaha ?: '-' }} · Lokasi: {{ $tenant->lokasi?->kode_ruang ?? 'belum dipilih' }} · Data tenant: {{ $tenant->dataLengkap() ? 'lengkap' : 'belum lengkap' }}</div>
+                        </div>
+
+                        @if ($tenant->brand)
+                            <form x-show="ubah" x-cloak method="POST" action="{{ route('kerja-sama.tenant.update', [$kerjaSama->id, $tenant->brand_id]) }}" class="flex flex-1 flex-wrap items-center gap-2">
+                                @csrf @method('PUT')
+                                <input required name="nama_brand" value="{{ $tenant->brand->nama_brand }}" class="min-w-[180px] flex-1 rounded-xl border border-[#DCE6E4] px-3 py-2 text-sm">
+                                <select required name="jenis_usaha" class="rounded-xl border border-[#DCE6E4] px-3 py-2 text-sm">
+                                    @foreach ($jenisUsaha as $j)<option value="{{ $j }}" @selected($tenant->brand->jenis_usaha === $j)>{{ $j }}</option>@endforeach
+                                </select>
+                                <button class="rounded-xl bg-[#365F65] px-4 py-2 text-sm font-semibold text-white">Simpan</button>
+                                <button type="button" @click="ubah = false" class="text-sm text-[#527D82]">Batal</button>
+                            </form>
+                        @endif
+
+                        <div class="flex items-center gap-3 text-sm" x-show="!ubah">
+                            <a href="{{ route('tenant.edit', $tenant) }}" class="font-semibold text-[#28747A] hover:underline">Data Tenant</a>
+                            @if ($tenant->brand)<button type="button" @click="ubah = true" class="font-semibold text-amber-600 hover:underline">Ubah Nama</button>
+                            <form method="POST" action="{{ route('kerja-sama.tenant.destroy', [$kerjaSama->id, $tenant->brand_id]) }}" onsubmit="return confirm('Hapus tenant ini? Ditolak jika sudah ada BA final atau kontrak.')">@csrf @method('DELETE')<button class="font-semibold text-red-500 hover:underline">Hapus</button></form>@endif
+                        </div>
+                    </div>
+                @empty
+                    <p class="px-6 py-8 text-center text-sm text-[#8BA5A2]">Belum ada tenant.</p>
+                @endforelse
+            </div>
+        </div>
 
         {{-- INFORMASI PROSES --}}
         <div class="bg-white rounded-2xl border border-[#DCE6E4] overflow-hidden mb-6">
@@ -220,6 +263,7 @@
                 </div>
 
 
+@if ($kerjaSama->tanggal_mulai || $kerjaSama->tanggal_berakhir)
                 <div>
                     <p class="text-xs font-semibold text-[#8BA5A2]">
                         Tanggal Mulai
@@ -240,6 +284,7 @@
                         {{ $kerjaSama->tanggal_berakhir?->format('d F Y') ?? '-' }}
                     </p>
                 </div>
+@endif
 
             </div>
 
@@ -324,4 +369,5 @@
     </div>
 </div>
 
+<style>[x-cloak]{display:none !important}</style>
 @endsection

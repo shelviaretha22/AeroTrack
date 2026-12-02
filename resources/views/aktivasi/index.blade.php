@@ -75,7 +75,7 @@
         <a href="{{ route('aktivasi') }}"
            class="block rounded-2xl border border-[#E2EBE9] bg-white p-4 shadow-sm transition hover:border-[#B6C7C4] hover:shadow sm:p-5">
             <div class="flex items-center justify-between gap-3">
-                <p class="text-sm font-medium text-[#7A9290]">Total Kerja Sama</p>
+                <p class="text-sm font-medium text-[#7A9290]">Total Aktivasi Tenant</p>
                 <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EAF2F1] text-[#365F65]">
                     <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z"/>
@@ -83,7 +83,7 @@
                 </span>
             </div>
             <p class="mt-2 text-3xl font-bold text-[#365F65]">{{ $totalAktivasi }}</p>
-            <p class="mt-1 text-xs text-[#8BA5A2]">Semua kerja sama terdaftar</p>
+            <p class="mt-1 text-xs text-[#8BA5A2]">Setiap tenant dihitung sendiri</p>
         </a>
 
         <a href="{{ route('aktivasi', ['status' => 'Menunggu Keputusan']) }}"
@@ -156,12 +156,12 @@
             {{-- Alur aktivasi --}}
             <div class="rounded-xl border border-[#E2EBE9] p-5">
                 <h3 class="font-bold text-[#365F65]">Alur Pengajuan Aktivasi</h3>
-                <p class="mt-1 text-sm text-[#7A9290]">Posisi setiap kerja sama dalam proses. Klik tahap untuk menyaring tabel.</p>
+                <p class="mt-1 text-sm text-[#7A9290]">Posisi setiap tenant dalam proses. Klik tahap untuk menyaring tabel.</p>
 
                 {{-- Bar gabungan --}}
                 @if ($totalAktivasi > 0)
                     <div class="mt-5 flex h-3 overflow-hidden rounded-full bg-[#E7EFEC]" role="img"
-                         aria-label="Sebaran status aktivasi dari {{ $totalAktivasi }} kerja sama">
+                         aria-label="Sebaran status aktivasi dari {{ $totalAktivasi }} tenant">
                         @foreach ($alur as $tahap)
                             @php $n = $perAktivasi[$tahap['status']] ?? 0; @endphp
                             @if ($n > 0)
@@ -270,7 +270,7 @@
                             <div>
                                 <div class="mb-1.5 flex items-center justify-between gap-3 text-sm">
                                     <span class="font-semibold text-[#527D82]">{{ $nama }}</span>
-                                    <span class="font-bold text-[#365F65]">{{ $d['total'] }} kerja sama</span>
+                                    <span class="font-bold text-[#365F65]">{{ $d['total'] }} tenant</span>
                                 </div>
                                 <div class="flex h-3 overflow-hidden rounded-full bg-[#E7EFEC]"
                                      style="width: {{ max(10, ($d['total'] / $maksTerminal) * 100) }}%"
@@ -299,18 +299,20 @@
 
                 @forelse ($segeraBerakhir as $ks)
                     @php
-                        $sisa = (int) floor(now()->startOfDay()->diffInDays($ks->tanggal_berakhir->copy()->startOfDay(), false));
+                        $akhirKs = \Carbon\Carbon::parse($ks->tanggal_berakhir);
+                        $mulaiKs = $ks->tanggal_mulai ? \Carbon\Carbon::parse($ks->tanggal_mulai) : null;
+                        $sisa = (int) floor(now()->startOfDay()->diffInDays($akhirKs->copy()->startOfDay(), false));
                         $lewat = $sisa < 0;
                         $mendesak = $sisa <= 30;
-                        $totalMasa = $ks->tanggal_mulai ? max(1, $ks->tanggal_mulai->diffInDays($ks->tanggal_berakhir)) : null;
-                        $berjalan = $totalMasa ? max(0, min(100, round(($ks->tanggal_mulai->diffInDays(now(), false) / $totalMasa) * 100))) : 100;
+                        $totalMasa = $mulaiKs ? max(1, $mulaiKs->diffInDays($akhirKs)) : null;
+                        $berjalan = $totalMasa ? max(0, min(100, round(($mulaiKs->diffInDays(now(), false) / $totalMasa) * 100))) : 100;
                     @endphp
                     <a href="{{ route('aktivasi.show', $ks->id) }}"
                        class="mt-4 flex flex-col gap-3 rounded-xl border border-[#E2EBE9] bg-[#F8FAF9] p-4 transition first:mt-5 hover:border-[#B6C7C4] hover:bg-white sm:flex-row sm:items-center">
                         <div class="min-w-0 sm:w-64">
-                            <p class="truncate font-semibold text-[#365F65]">{{ $ks->mitra_usaha ?: '-' }}</p>
-                            <p class="mt-0.5 text-xs text-[#8BA5A2]">
-                                {{ $ks->brand ?: $ks->tenant?->nama_tenant ?: '-' }} · {{ $ks->lokasi?->kode_tampilan ?: 'Tanpa lokasi' }}
+                            <p class="truncate font-semibold text-[#365F65]">{{ $ks->nama_tampilan }}</p>
+                            <p class="mt-0.5 truncate text-xs text-[#8BA5A2]">
+                                {{ $ks->kerjaSama?->mitra_usaha ?: '-' }} · {{ $ks->nomor_kerja_sama_tampil }}
                             </p>
                         </div>
 
@@ -319,11 +321,11 @@
                                 <div class="h-full rounded-full {{ $lewat ? 'bg-red-500' : ($mendesak ? 'bg-amber-500' : 'bg-[#365F65]') }}"
                                      style="width: {{ $berjalan }}%"></div>
                             </div>
-                            <p class="mt-1 text-xs text-[#8BA5A2]">Berakhir {{ $ks->tanggal_berakhir->format('d M Y') }}</p>
+                            <p class="mt-1 text-xs text-[#8BA5A2]">Berakhir {{ $akhirKs->format('d M Y') }}</p>
                         </div>
 
-                        <span class="inline-flex shrink-0 justify-center rounded-full px-3 py-1.5 text-xs font-semibold
-                            {{ $lewat ? 'bg-red-50 text-red-700' : ($mendesak ? 'bg-amber-50 text-amber-700' : 'bg-[#EAF2F1] text-[#365F65]') }}">
+                        <span class="inline-flex min-w-[8.5rem] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold leading-5 ring-1 ring-inset
+                            {{ $lewat ? 'bg-red-50 text-red-700 ring-red-200' : ($mendesak ? 'bg-amber-50 text-amber-700 ring-amber-200' : 'bg-[#EAF2F1] text-[#365F65] ring-[#CFE0DD]') }}">
                             {{ $lewat ? 'Lewat ' . abs($sisa) . ' hari' : $sisa . ' hari lagi' }}
                         </span>
                     </a>
@@ -373,8 +375,8 @@
                  x-effect="if (tab === 'drilldown' && !dimuat) muat()">
 
                 <p class="text-sm text-[#7A9290]">
-                    Klik baris untuk turun satu tingkat: Status → Terminal → Kerja Sama → Riwayat.
-                    Angka dihitung langsung dari data kerja sama dan aktivasi.
+                    Klik baris untuk turun satu tingkat: Status → Terminal → Tenant → Riwayat.
+                    Angka dihitung langsung dari data tenant dan aktivasinya.
                 </p>
 
                 <nav class="flex flex-wrap items-center gap-1.5 text-sm" aria-label="Jejak drilldown">
@@ -404,7 +406,7 @@
 
                         <div class="grid grid-cols-2 gap-3 sm:grid-cols-3" x-show="data.kunci !== 'riwayat'">
                             <div class="rounded-xl border border-[#E2EBE9] p-4">
-                                <p class="text-xs text-[#8BA5A2]">Kerja sama</p>
+                                <p class="text-xs text-[#8BA5A2]">Tenant</p>
                                 <p class="mt-1 text-xl font-bold text-[#365F65]" x-text="data.ringkasan.total"></p>
                             </div>
                             <div class="rounded-xl border border-[#E2EBE9] p-4">
@@ -457,12 +459,12 @@
                             </table>
                         </div>
 
-                        {{-- Level daftar kerja sama --}}
+                        {{-- Level daftar tenant --}}
                         <div x-show="data.kunci === 'kerja_sama'" class="overflow-hidden rounded-xl border border-[#E2EBE9]">
                             <table class="min-w-full text-left text-sm">
                                 <thead class="bg-[#F3F6F5] text-xs font-semibold uppercase tracking-wide text-[#527D82]">
                                     <tr>
-                                        <th class="px-4 py-3">Mitra / Brand</th>
+                                        <th class="px-4 py-3">Tenant / Mitra</th>
                                         <th class="px-4 py-3">No. pengajuan</th>
                                         <th class="px-4 py-3">Tgl pengajuan</th>
                                         <th class="px-4 py-3 text-right">Umur (hari)</th>
@@ -472,10 +474,10 @@
                                 </thead>
                                 <tbody class="divide-y divide-[#E2EBE9]">
                                     <template x-for="r in data.daftar" :key="r.id">
-                                        <tr class="cursor-pointer transition hover:bg-[#F8FAF9]" @click="turun({ nilai: r.id, nama: r.mitra })">
+                                        <tr class="cursor-pointer transition hover:bg-[#F8FAF9]" @click="turun({ nilai: r.id, nama: r.brand })">
                                             <td class="px-4 py-3">
-                                                <span class="font-semibold text-[#365F65]" x-text="r.mitra"></span>
-                                                <span class="block text-xs text-[#8BA5A2]" x-text="r.brand || '-'"></span>
+                                                <span class="font-semibold text-[#365F65]" x-text="r.brand || '-'"></span>
+                                                <span class="block text-xs text-[#8BA5A2]" x-text="r.mitra + (r.nomor_ks ? ' · ' + r.nomor_ks : '')"></span>
                                             </td>
                                             <td class="px-4 py-3 text-[#7A9290]" x-text="r.nomor || '-'"></td>
                                             <td class="px-4 py-3 text-[#7A9290]" x-text="r.tanggal || '-'"></td>
@@ -489,7 +491,7 @@
                                         </tr>
                                     </template>
                                     <tr x-show="data.daftar.length === 0">
-                                        <td colspan="6" class="px-4 py-8 text-center text-[#7A9290]">Tidak ada kerja sama.</td>
+                                        <td colspan="6" class="px-4 py-8 text-center text-[#7A9290]">Tidak ada tenant.</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -499,7 +501,7 @@
                         <div x-show="data.kunci === 'riwayat'" class="space-y-3">
                             <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F3F6F5] px-4 py-3">
                                 <div class="text-sm">
-                                    <p class="font-bold text-[#365F65]" x-text="data.ks ? data.ks.mitra + (data.ks.brand ? ' · ' + data.ks.brand : '') : ''"></p>
+                                    <p class="font-bold text-[#365F65]" x-text="data.ks ? data.ks.brand + (data.ks.mitra ? ' · ' + data.ks.mitra : '') : ''"></p>
                                     <p class="text-[#7A9290]" x-text="data.ks ? 'Status aktivasi: ' + data.ks.status + ' · Kontrak sistem: ' + data.ks.sistem : ''"></p>
                                 </div>
                                 <a :href="data.ks ? data.ks.url : '#'" class="rounded-xl bg-[#365F65] px-4 py-2 text-sm font-semibold text-white hover:opacity-90">Buka detail aktivasi</a>
@@ -629,7 +631,7 @@
 
                         <p class="rounded-xl bg-[#F3F6F5] px-4 py-3 text-sm text-[#365F65]">
                             Jika <strong x-text="hasil.parameter.setuju_menunggu + '%'"></strong> pengajuan yang menunggu disetujui dan
-                            <strong x-text="hasil.parameter.ajukan_belum + '%'"></strong> kerja sama yang belum diajukan ikut disetujui,
+                            <strong x-text="hasil.parameter.ajukan_belum + '%'"></strong> tenant yang belum diajukan ikut disetujui,
                             kontrak sistem aktif naik dari <strong x-text="hasil.sekarang.aktif"></strong> menjadi
                             <strong x-text="hasil.skenario.aktif"></strong>, dengan tambahan potensi pendapatan
                             <strong x-text="rupiah(hasil.skenario.potensi_tambahan)"></strong> per bulan.
@@ -660,8 +662,8 @@
                         <div class="rounded-xl border border-dashed border-[#C9D6D3] px-4 py-3 text-xs text-[#7A9290]">
                             <p class="font-semibold text-[#527D82]">Asumsi simulasi</p>
                             <ul class="mt-1 list-disc space-y-0.5 pl-5">
-                                <li>Persentase diterapkan sebagai proporsi (dibulatkan), bukan memilih kerja sama tertentu.</li>
-                                <li>Potensi pendapatan = GTO × revenue sharing tenant (sama dengan Dashboard); kerja sama tanpa data GTO dihitung Rp 0.</li>
+                                <li>Persentase diterapkan sebagai proporsi (dibulatkan), bukan memilih tenant tertentu.</li>
+                                <li>Potensi pendapatan = GTO × revenue sharing tenant (sama dengan Dashboard); tenant tanpa data GTO dihitung Rp 0.</li>
                                 <li>Ini simulasi, bukan prediksi: tidak memperhitungkan alasan penolakan atau kapan keputusan benar-benar keluar.</li>
                             </ul>
                         </div>
@@ -679,7 +681,7 @@
                 <div>
                     <h2 class="font-bold text-[#365F65]">Daftar Tenant</h2>
                     <p class="mt-0.5 text-sm text-[#8BA5A2]">
-                        Seluruh kerja sama beserta posisi BA/kontrak dan status aktivasinya.
+                        Satu baris untuk setiap tenant, lengkap dengan posisi BA/kontrak dan status aktivasinya. Dua tenant dari PT yang sama diproses sendiri-sendiri.
                     </p>
                 </div>
 
@@ -689,7 +691,7 @@
                     <div class="xl:w-64">
                         <label for="search" class="mb-1 block text-xs font-semibold text-[#527D82]">Pencarian</label>
                         <input type="search" id="search" name="search" value="{{ request('search') }}"
-                               placeholder="Mitra, brand, nomor…" class="{{ $kelasInput }}">
+                               placeholder="Mitra, tenant, nomor kerja sama…" class="{{ $kelasInput }}">
                     </div>
 
                     <div>
@@ -755,232 +757,104 @@
 
         
 <div class="overflow-x-auto">
-    <table class="w-full min-w-[1250px] text-left text-sm">
+    <table class="w-full min-w-[1280px] text-left text-sm">
         <thead class="bg-[#F3F6F5] text-xs uppercase tracking-wide text-[#527D82]">
             <tr>
-                <th class="px-5 py-4 font-semibold">No.</th>
-                <th class="px-5 py-4 font-semibold">Mitra Usaha</th>
-                <th class="px-5 py-4 font-semibold">Brand</th>
-                <th class="px-5 py-4 font-semibold">Tenant</th>
-                <th class="px-5 py-4 font-semibold">Lokasi</th>
-                <th class="px-5 py-4 font-semibold">Progres</th>
-                <th class="px-5 py-4 font-semibold">Kontrak Fisik</th>
-                <th class="px-5 py-4 font-semibold">Kontrak Sistem</th>
-                <th class="px-5 py-4 font-semibold">Aktivasi</th>
-                <th class="px-5 py-4 font-semibold">Masa Berlaku</th>
-                <th class="px-5 py-4 text-center font-semibold">Aksi</th>
+                <th class="whitespace-nowrap px-4 py-3.5 font-semibold">No.</th>
+                <th class="whitespace-nowrap px-4 py-3.5 font-semibold">Tenant</th>
+                <th class="whitespace-nowrap px-4 py-3.5 font-semibold">No. Kerja Sama</th>
+                <th class="whitespace-nowrap px-4 py-3.5 font-semibold">Lokasi</th>
+                <th class="whitespace-nowrap px-4 py-3.5 font-semibold">Progres</th>
+                <th class="whitespace-nowrap px-4 py-3.5 text-center font-semibold">Kontrak Fisik</th>
+                <th class="whitespace-nowrap px-4 py-3.5 text-center font-semibold">Kontrak Sistem</th>
+                <th class="whitespace-nowrap px-4 py-3.5 text-center font-semibold">Aktivasi</th>
+                <th class="whitespace-nowrap px-4 py-3.5 font-semibold">Masa Berlaku</th>
+                <th class="whitespace-nowrap px-4 py-3.5 text-center font-semibold">Aksi</th>
             </tr>
         </thead>
 
         <tbody class="divide-y divide-[#E2EBE9]">
-            @php
-                $nomorBaris = 0;
-            @endphp
-
-            @forelse ($dataAktivasi as $kerjaSama)
+            @forelse ($dataAktivasi as $tenant)
                 @php
-                    $statusAktivasi = $kerjaSama->statusAktivasi();
-                    $statusFisik = $kerjaSama->posisiKontrakFisik();
-                    $statusSistem = $kerjaSama->statusKontrakSistem();
+                    $statusAktivasi = $tenant->statusAktivasi();
+                    $statusFisik = $tenant->posisiKontrakFisik();
+                    $statusSistem = $tenant->statusKontrakSistem();
 
-                    $tahap = $kerjaSama->tahapProgres();
-                    $tahapSelesai = collect($tahap)
-                        ->where('status', 'done')
-                        ->count();
-
-                    $badgeAktivasi = match ($statusAktivasi) {
-                        'Disetujui' => 'bg-emerald-50 text-emerald-700',
-                        'Ditolak' => 'bg-red-50 text-red-700',
-                        'Menunggu Keputusan' => 'bg-amber-50 text-amber-700',
-                        default => 'bg-[#F3F6F5] text-[#7A9290]',
-                    };
-
-                    $badgeFisik = match ($statusFisik) {
-                        'Kontrak Selesai' => 'bg-emerald-50 text-emerald-700',
-                        'Kontrak Dalam Proses' => 'bg-blue-50 text-blue-700',
-                        'BA Selesai' => 'bg-teal-50 text-teal-700',
-                        'BA Belum TTD' => 'bg-amber-50 text-amber-700',
-                        default => 'bg-[#F3F6F5] text-[#7A9290]',
-                    };
-
-                    $badgeSistem = $statusSistem === 'Aktif'
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'bg-[#F3F6F5] text-[#7A9290]';
+                    $tahap = $tenant->tahapProgres();
+                    $tahapSelesai = collect($tahap)->where('status', 'done')->count();
+                    $tahapBerjalan = $tenant->tahapBerjalan();
                 @endphp
 
-                {{-- Baris Mitra Usaha / Kerja Sama Induk --}}
-                <tr class="bg-[#EAF2F1]">
-                    <td colspan="11" class="px-5 py-4">
-                        <div class="flex items-center gap-3">
-                            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-[#365F65]">
-                                <svg class="h-5 w-5" viewBox="0 0 24 24"
-                                     fill="none" stroke="currentColor" stroke-width="1.8"
-                                     stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4"/>
-                                    <path d="M9 9v.01M9 12v.01M9 15v.01M9 18v.01"/>
-                                </svg>
-                            </span>
+                {{-- Satu baris = satu tenant. Dua tenant dari PT yang sama berjalan sendiri-sendiri. --}}
+                <tr class="align-middle transition hover:bg-[#F8FAF9]">
+                    <td class="px-4 py-3.5 tabular-nums text-[#8BA5A2]">{{ $loop->iteration }}</td>
 
-                            <div>
-                                <p class="font-bold text-[#365F65]">
-                                    {{ $kerjaSama->mitra_usaha ?: '-' }}
-                                </p>
-                                <p class="mt-0.5 text-xs text-[#7A9290]">
-                                    Kerja Sama Induk ·
-                                    KS-{{ str_pad($kerjaSama->id, 4, '0', STR_PAD_LEFT) }}
-                                </p>
+                    <td class="min-w-[200px] px-4 py-3.5">
+                        <p class="font-bold text-[#365F65]">{{ $tenant->nama_tampilan }}</p>
+                        <p class="mt-0.5 text-xs text-[#7A9290]">{{ $tenant->kerjaSama?->mitra_usaha ?: '-' }}</p>
+                    </td>
+
+                    <td class="whitespace-nowrap px-4 py-3.5 font-semibold tabular-nums text-[#527D82]">{{ $tenant->nomor_kerja_sama_tampil }}</td>
+
+                    <td class="min-w-[170px] px-4 py-3.5 text-[#527D82]">
+                        @if ($tenant->lokasi)
+                            <p class="font-medium">{{ $tenant->lokasi->terminal ?: '-' }} · {{ $tenant->lokasi->kode_tampilan ?: '-' }}</p>
+                            @if ($tenant->lokasi->lokasi)
+                                <p class="mt-0.5 text-xs text-[#7A9290]">{{ $tenant->lokasi->lokasi }}</p>
+                            @endif
+                        @else
+                            <span class="text-xs text-[#8BA5A2]">Belum ada lokasi</span>
+                        @endif
+                    </td>
+
+                    <td class="px-4 py-3.5">
+                        <div class="flex items-center gap-2.5">
+                            <div class="flex gap-1" role="img" aria-label="Progres {{ $tahapSelesai }} dari {{ count($tahap) }} tahap">
+                                @foreach ($tahap as $t)
+                                    <span class="h-2 w-5 rounded-full {{ match ($t['status']) {
+                                        'done' => 'bg-[#365F65]',
+                                        'rejected' => 'bg-red-400',
+                                        'proses' => 'bg-amber-400',
+                                        default => 'bg-[#E1EAE8]',
+                                    } }}" title="{{ $loop->iteration }}. {{ $t['label'] }}"></span>
+                                @endforeach
                             </div>
+                            <span class="text-xs font-semibold tabular-nums text-[#527D82]">{{ $tahapSelesai }}/{{ count($tahap) }}</span>
                         </div>
+                        @if ($tahapBerjalan <= count($tahap))
+                            <p class="mt-1 whitespace-nowrap text-[11px] text-[#8BA5A2]">Tahap {{ $tahapBerjalan }}: {{ $tahap[$tahapBerjalan - 1]['label'] }}</p>
+                            @if ($tahapBerjalan !== 3 && $tahap[2]['status'] !== 'done')
+                                <p class="whitespace-nowrap text-[11px] text-[#8BA5A2]">{{ ucfirst($tahap[2]['label']) }} (paralel)</p>
+                            @endif
+                        @else
+                            <p class="mt-1 whitespace-nowrap text-[11px] text-[#8BA5A2]">Semua tahap selesai</p>
+                        @endif
+                    </td>
+
+                    <td class="px-4 py-3.5 text-center"><x-status-badge :status="$statusFisik" /></td>
+                    <td class="px-4 py-3.5 text-center"><x-status-badge :status="$statusSistem" /></td>
+                    <td class="px-4 py-3.5 text-center"><x-status-badge :status="$statusAktivasi" /></td>
+
+                    <td class="whitespace-nowrap px-4 py-3.5 text-[#527D82]">
+                        @if ($tenant->tanggal_mulai && $tenant->tanggal_berakhir)
+                            {{ $tenant->tanggal_mulai->format('d M Y') }} – {{ $tenant->tanggal_berakhir->format('d M Y') }}
+                        @else
+                            -
+                        @endif
+                    </td>
+
+                    <td class="px-4 py-3.5 text-center">
+                        <a href="{{ route('aktivasi.show', $tenant->id) }}"
+                           class="inline-block whitespace-nowrap rounded-lg bg-[#365F65] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#294F55]">Detail</a>
                     </td>
                 </tr>
-
-                @forelse ($kerjaSama->brands as $brand)
-                    {{-- Baris Brand --}}
-                    <tr class="bg-[#F8FAF9]">
-                        <td colspan="2"></td>
-                        <td colspan="9" class="px-5 py-3">
-                            <div class="flex items-center gap-2">
-                                <svg class="h-4 w-4 text-[#527D82]" viewBox="0 0 24 24"
-                                     fill="none" stroke="currentColor" stroke-width="1.8"
-                                     stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M3 7h18l-2 13H5L3 7Z"/>
-                                    <path d="M8 7a4 4 0 0 1 8 0"/>
-                                </svg>
-                                <span class="font-semibold text-[#365F65]">
-                                    {{ $brand->nama_brand }}
-                                </span>
-                                <span class="text-xs text-[#8BA5A2]">
-                                    ({{ $brand->tenants->count() }} Tenant)
-                                </span>
-                            </div>
-                        </td>
-                    </tr>
-
-                    @forelse ($brand->tenants as $tenant)
-                        @php
-                            $nomorBaris++;
-                            $lokasi = $tenant->lokasi;
-                        @endphp
-
-                        {{-- Baris Tenant --}}
-                        <tr class="transition hover:bg-[#F8FAF9]">
-                            <td class="px-5 py-4 text-[#8BA5A2]">
-                                {{ $nomorBaris }}
-                            </td>
-
-                            <td class="px-5 py-4 text-xs text-[#8BA5A2]">
-                                —
-                            </td>
-
-                            <td class="px-5 py-4 text-xs text-[#8BA5A2]">
-                                —
-                            </td>
-
-                            <td class="px-5 py-4">
-                                <div class="flex items-center gap-2">
-                                    <span class="h-2 w-2 shrink-0 rounded-full bg-[#8BA5A2]"></span>
-                                    <span class="font-semibold text-[#365F65]">
-                                        {{ $tenant->nama_tenant ?: '-' }}
-                                    </span>
-                                </div>
-                            </td>
-
-                            <td class="px-5 py-4 text-[#527D82]">
-                                @if ($lokasi)
-                                    <p class="font-medium">
-                                        {{ $lokasi->terminal ?: '-' }}
-                                    </p>
-                                    <p class="mt-1 text-xs text-[#7A9290]">
-                                        {{ $lokasi->kode_tampilan ?: $lokasi->lokasi ?: '' }}
-                                    </p>
-                                @else
-                                    <span class="text-[#8BA5A2]">Belum ada lokasi</span>
-                                @endif
-                            </td>
-
-                            <td class="px-5 py-4">
-                                <div class="flex items-center gap-2.5">
-                                    <div class="flex gap-1" role="img"
-                                         aria-label="Progres {{ $tahapSelesai }} dari {{ count($tahap) }} tahap">
-                                        @foreach ($tahap as $t)
-                                            <span class="h-2 w-5 rounded-full {{ match ($t['status']) {
-                                                'done' => 'bg-[#365F65]',
-                                                'rejected' => 'bg-red-400',
-                                                default => 'bg-[#E1EAE8]',
-                                            } }}"
-                                                title="{{ $t['label'] }}"></span>
-                                        @endforeach
-                                    </div>
-                                    <span class="text-xs font-semibold tabular-nums text-[#527D82]">
-                                        {{ $tahapSelesai }}/{{ count($tahap) }}
-                                    </span>
-                                </div>
-                            </td>
-
-                            <td class="px-5 py-4">
-                                <span class="inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold {{ $badgeFisik }}">
-                                    {{ $statusFisik }}
-                                </span>
-                            </td>
-
-                            <td class="px-5 py-4">
-                                <span class="inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold {{ $badgeSistem }}">
-                                    {{ $statusSistem }}
-                                </span>
-                            </td>
-
-                            <td class="px-5 py-4">
-                                <span class="inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold {{ $badgeAktivasi }}">
-                                    {{ $statusAktivasi }}
-                                </span>
-                            </td>
-
-                            <td class="px-5 py-4 text-[#527D82]">
-                                @if ($tenant->tanggal_mulai && $tenant->tanggal_berakhir)
-                                    {{ $tenant->tanggal_mulai->format('d M Y') }}
-                                    – {{ $tenant->tanggal_berakhir->format('d M Y') }}
-                                @else
-                                    -
-                                @endif
-                            </td>
-
-                            <td class="px-5 py-4 text-center">
-                                <a href="{{ route('aktivasi.show', $kerjaSama->id) }}"
-                                   class="inline-block whitespace-nowrap rounded-lg bg-[#365F65] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#294F55]">
-                                    Detail
-                                </a>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="11" class="px-5 py-5 text-center text-sm text-[#8BA5A2]">
-                                Belum ada Tenant pada Brand ini.
-                            </td>
-                        </tr>
-                    @endforelse
-                @empty
-                    <tr>
-                        <td colspan="11" class="px-5 py-5 text-center text-sm text-[#8BA5A2]">
-                            Belum ada Brand pada Kerja Sama ini.
-                        </td>
-                    </tr>
-                @endforelse
-
             @empty
                 <tr>
-                    <td colspan="11" class="px-5 py-14 text-center">
-                        <p class="font-semibold text-[#365F65]">
-                            Data aktivasi belum ditemukan
-                        </p>
-                        <p class="mt-1 text-sm text-[#8BA5A2]">
-                            Pastikan dokumen BA tersedia atau ubah kata kunci pencarian.
-                        </p>
-
+                    <td colspan="10" class="px-5 py-14 text-center">
+                        <p class="font-semibold text-[#365F65]">Data aktivasi belum ditemukan</p>
+                        <p class="mt-1 text-sm text-[#8BA5A2]">Tambahkan tenant di menu Kerja Sama atau ubah kata kunci pencarian.</p>
                         @if ($adaFilter)
-                            <a href="{{ route('aktivasi') }}"
-                               class="mt-3 inline-block text-sm font-semibold text-[#527D82] hover:underline">
-                                Reset filter
-                            </a>
+                            <a href="{{ route('aktivasi') }}" class="mt-3 inline-block text-sm font-semibold text-[#527D82] hover:underline">Reset filter</a>
                         @endif
                     </td>
                 </tr>
@@ -990,8 +864,8 @@
 </div>
 
         <div class="flex flex-col gap-2 border-t border-[#E2EBE9] px-5 py-4 text-sm text-[#8BA5A2] sm:flex-row sm:items-center sm:justify-between">
-            <p>Menampilkan {{ $dataAktivasi->count() }} dari {{ $totalAktivasi }} kerja sama</p>
-            <p>Pengajuan aktivasi baru dapat dibuat setelah BA tersedia.</p>
+            <p>Menampilkan {{ $dataAktivasi->count() }} dari {{ $totalAktivasi }} tenant</p>
+            <p>Alur: 1 BA dibuat → 2 BA ditandatangani → 3 Kontrak → 4 Aktivasi diajukan → 5 Sistem aktif. Kontrak dan aktivasi berjalan paralel.</p>
         </div>
     </section>
 

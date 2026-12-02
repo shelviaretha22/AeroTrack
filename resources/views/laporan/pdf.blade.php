@@ -510,7 +510,7 @@
             <th>No. Kerja Sama</th>
             <th>Mitra Usaha</th>
             <th>Brand</th>
-            <th>Jenis Usaha</th>
+            <th>Masa Kontrak</th>
             <th>Terminal</th>
             <th>Kode Ruang</th>
             <th>No. Kontrak Mitra</th>
@@ -529,12 +529,12 @@
 
             <tr>
                 <td>{{ $index + 1 }}</td>
-                <td>{{ $ks->nomor_kerja_sama ?? '-' }}</td>
-                <td>{{ $ks->mitra_usaha ?? '-' }}</td>
-                <td>{{ $ks->brand ?? '-' }}</td>
-                <td>{{ $ks->jenis_usaha ?? '-' }}</td>
+                <td>{{ $ks->nomor_kerja_sama_tampil }}</td>
+                <td>{{ $ks->kerjaSama?->mitra_usaha ?? $ks->mitra_usaha ?? '-' }}</td>
+                <td>{{ $ks->nama_tampilan }}</td>
+                <td>{{ $ks->tanggal_mulai ? $ks->tanggal_mulai->format('d/m/Y') . ' - ' . ($ks->tanggal_berakhir?->format('d/m/Y') ?? '-') : '-' }}</td>
                 <td>{{ $lokasi?->terminal ?? '-' }}</td>
-                <td>{{ $lokasi?->kode_ruang ?? '-' }}</td>
+                <td>{{ $lokasi?->kode_tampilan ?: ($lokasi?->kode_ruang ?: '-') }}</td>
                 <td>{{ $kontrak?->nomor_kontrak_mitra ?? '-' }}</td>
                 <td>{{ $item['status_laporan'] }}</td>
                 <td>{{ $item['dokumen_lengkap'] ? 'Lengkap' : 'Belum Lengkap' }}</td>

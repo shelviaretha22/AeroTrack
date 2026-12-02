@@ -58,22 +58,21 @@ Route::middleware('auth')->prefix('tenant')->name('tenant.')->group(function () 
         ->name('laporan.excel');
 });
 
-// TENANT - BRAND, DETAIL MITRA, DAN BERITA ACARA PER TENANT
+// TENANT - BERITA ACARA PER TENANT
+// (Penambahan brand/tenant dilakukan di menu Kerja Sama, bukan di menu Tenant.)
 Route::middleware('auth')->group(function () {
-    Route::post('/tenant/brand', [TenantController::class, 'storeBrand'])->name('tenant.brand.store');
-    Route::get('/tenant/brand/{brand}', [TenantController::class, 'showBrand'])->name('tenant.brand.show');
-    Route::get('/tenant/brand/{brand}/edit', [TenantController::class, 'editBrand'])->name('tenant.brand.edit');
-    Route::put('/tenant/brand/{brand}', [TenantController::class, 'updateBrand'])->name('tenant.brand.update');
-    Route::delete('/tenant/brand/{brand}', [TenantController::class, 'destroyBrand'])->name('tenant.brand.destroy');
-    Route::get('/tenant/mitra/{kerjaSama}', [TenantController::class, 'showMitra'])->name('tenant.mitra.show');
     Route::get('/tenant/{tenant}/berita-acara', [TenantController::class, 'beritaAcaraTenant'])->name('tenant.ba.create');
     Route::get('/tenant/{tenant}/berita-acara/draft', [TenantController::class, 'lihatDraftBeritaAcaraTenant'])->name('tenant.ba.draft');
+    Route::get('/tenant/{tenant}/berita-acara/download', [TenantController::class, 'downloadBeritaAcaraTenant'])->name('tenant.ba.download');
+    Route::get('/tenant/{tenant}/berita-acara/word', [TenantController::class, 'downloadBeritaAcaraWordTenant'])->name('tenant.ba.word');
+    Route::put('/tenant/{tenant}/berita-acara/simpan', [TenantController::class, 'simpanBeritaAcaraTenant'])->name('tenant.ba.simpan');
     Route::post('/tenant/{tenant}/berita-acara/final', [TenantController::class, 'uploadBeritaAcaraFinal'])->name('tenant.ba.final.upload');
     Route::get('/tenant/{tenant}/berita-acara/final', [TenantController::class, 'lihatBeritaAcaraFinal'])->name('tenant.ba.final');
 });
 
-// TENANT
+// TENANT: hanya daftar, detail, dan pengisian data. Tenant baru dibuat dari menu Kerja Sama.
 Route::resource('/tenant', TenantController::class)
+    ->except(['create', 'store'])
     ->middleware('auth');
 
 // LOKASI - data drilldown okupansi (harus sebelum resource agar tidak
@@ -219,6 +218,16 @@ Route::put(
     [KerjaSamaController::class, 'update']
 )->middleware('auth')
     ->name('kerja-sama.update');
+
+// Tambah / ubah / hapus tenant (brand) milik satu mitra
+Route::middleware('auth')->group(function () {
+    Route::post('/kerja-sama/{id}/tenant', [KerjaSamaController::class, 'tambahTenant'])
+        ->whereNumber('id')->name('kerja-sama.tenant.store');
+    Route::put('/kerja-sama/{id}/tenant/{brand}', [KerjaSamaController::class, 'ubahTenant'])
+        ->whereNumber('id')->name('kerja-sama.tenant.update');
+    Route::delete('/kerja-sama/{id}/tenant/{brand}', [KerjaSamaController::class, 'hapusTenant'])
+        ->whereNumber('id')->name('kerja-sama.tenant.destroy');
+});
 
 // Hapus data
 Route::delete(
@@ -506,23 +515,23 @@ Route::middleware('auth')->group(function () {
     Route::get('/aktivasi/whatif', [AktivasiAnalisisController::class, 'whatif'])
         ->name('aktivasi.whatif');
 
-    // Halaman Detail Aktivasi
+    // Halaman Detail Aktivasi (satu tenant)
     Route::get(
-        '/aktivasi/{kerjaSama}',
+        '/aktivasi/{tenant}',
         [AktivasiController::class, 'show']
-    )->whereNumber('kerjaSama')
+    )->whereNumber('tenant')
         ->name('aktivasi.show');
 
     // Simpan catatan Kontrak Fisik
     Route::post(
-        '/aktivasi/{kerjaSama}/kontrak-fisik',
+        '/aktivasi/{tenant}/kontrak-fisik',
         [AktivasiController::class, 'updateKontrakFisik']
     )->name('aktivasi.kontrak-fisik');
 
 
     // Membuat pengajuan aktivasi baru
     Route::post(
-        '/aktivasi/{kerjaSamaId}/request',
+        '/aktivasi/{tenantId}/request',
         [AktivasiController::class, 'requestAktivasi']
     )->name('aktivasi.request');
 
@@ -564,6 +573,12 @@ Route::middleware('auth')->group(function () {
         [PendapatanController::class, 'index']
     )->name('pendapatan');
 
+    // Unduh Excel pendapatan (mengikuti filter yang sedang dipakai)
+    Route::get(
+        '/pendapatan/export/excel',
+        [PendapatanController::class, 'exportExcel']
+    )->name('pendapatan.export');
+
     // Update status invoice
     Route::patch(
         '/pendapatan/{id}/status-invoice',
@@ -604,9 +619,9 @@ Route::middleware('auth')->group(function () {
 
     // Detail Laporan berdasarkan Kerja Sama
     Route::get(
-        '/laporan/{kerjaSama}',
+        '/laporan/{tenant}',
         [LaporanController::class, 'show']
-    )->whereNumber('kerjaSama')
+    )->whereNumber('tenant')
      ->name('laporan.detail');
 
 });

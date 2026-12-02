@@ -15,6 +15,11 @@ class Brand extends Model
         return $this->belongsTo(KerjaSama::class);
     }
 
+    public function tenant(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(Tenant::class);
+    }
+
     public function tenants(): HasMany
     {
         return $this->hasMany(Tenant::class);

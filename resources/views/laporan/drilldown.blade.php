@@ -1,5 +1,7 @@
 @extends('layouts.app')
 
+@section('page-title', 'Laporan')
+
 @section('title', 'Detail Laporan')
 
 @section('content')
@@ -59,10 +61,10 @@
                         <th class="px-5 py-4 font-semibold">No. Kerja Sama</th>
                         <th class="px-5 py-4 font-semibold">Mitra Usaha</th>
                         <th class="px-5 py-4 font-semibold">Brand</th>
-                        <th class="px-5 py-4 font-semibold">Jenis Usaha</th>
                         <th class="px-5 py-4 font-semibold">Terminal</th>
                         <th class="px-5 py-4 font-semibold">Kode Ruang</th>
                         <th class="px-5 py-4 font-semibold">No. Kontrak Mitra</th>
+                        <th class="px-5 py-4 font-semibold">Masa Kontrak</th>
                         <th class="px-5 py-4 font-semibold">Status</th>
                         <th class="px-5 py-4 text-center font-semibold">Aksi</th>
                     </tr>
@@ -90,10 +92,6 @@
                             </td>
 
                             <td class="whitespace-nowrap px-5 py-4 text-gray-700">
-                                {{ $item['jenis_usaha'] }}
-                            </td>
-
-                            <td class="whitespace-nowrap px-5 py-4 text-gray-700">
                                 {{ $item['terminal'] }}
                             </td>
 
@@ -105,10 +103,12 @@
                                 {{ $item['nomor_kontrak'] }}
                             </td>
 
+                            <td class="whitespace-nowrap px-5 py-4 text-xs text-gray-700">
+                                {{ $item['mulai'] }} s.d. {{ $item['berakhir'] }}
+                            </td>
+
                             <td class="whitespace-nowrap px-5 py-4">
-                                <span class="inline-flex rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">
-                                    {{ $item['status'] }}
-                                </span>
+                                <x-status-badge :status="$item['status']" />
                             </td>
 
                             <td class="whitespace-nowrap px-5 py-4 text-center">
