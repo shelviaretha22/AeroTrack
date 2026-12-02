@@ -209,9 +209,8 @@
         $terisiLantai = $ruanganSelantai->where('status', 'Terisi')->count();
         $persenLantai = $jumlahLantai > 0 ? round(($terisiLantai / $jumlahLantai) * 100) : 0;
 
-        $kerjaSamaLokasi = $lokasi->tenant?->kerjaSama;
-        $mulai = $kerjaSamaLokasi?->tanggal_mulai;
-        $berakhir = $kerjaSamaLokasi?->tanggal_berakhir;
+        $mulai = $lokasi->tenant?->tanggal_mulai;
+        $berakhir = $lokasi->tenant?->tanggal_berakhir;
         $adaMasaBerlaku = $mulai && $berakhir && $berakhir->gt($mulai);
 
         if ($adaMasaBerlaku) {
@@ -297,7 +296,7 @@
                     </div>
                 </div>
 
-                <a href="{{ route('aktivasi.show', $kerjaSamaLokasi->id) }}"
+                <a href="{{ route('aktivasi.show', $lokasi->tenant->id) }}"
                    class="mt-6 inline-flex text-sm font-semibold text-[#527D82] hover:underline">Buka status aktivasi →</a>
             @elseif ($lokasi->tenant)
                 <p class="mt-5 rounded-xl bg-[#F8FAF9] px-4 py-8 text-center text-sm text-[#7A9290]">

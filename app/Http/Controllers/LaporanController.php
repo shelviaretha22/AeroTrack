@@ -5,14 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\Aktivasi;
 use App\Models\AktivasiRiwayat;
 use App\Models\KerjaSama;
+use App\Models\Tenant;
 use App\Models\Kontrak;
 use App\Models\PendapatanTagihan;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Barryvdh\DomPDF\Facade\Pdf;
-use Maatwebsite\Excel\Facades\Excel;
-use App\Exports\LaporanExport;
+use App\Services\XlsxSederhana;
 
 class LaporanController extends Controller
 {
@@ -103,17 +103,31 @@ class LaporanController extends Controller
         |--------------------------------------------------------------------------
         */
 
-        $kerjaSamas = KerjaSama::with([
-    'tenant',
-    'lokasi',
-    'kontrakTerbaru',
-    'aktivasis',
-    'aktivasi',
-    'progres',
-])
-->whereDate('tanggal_mulai', '<=', $tahun . '-12-31')
-->whereDate('tanggal_berakhir', '>=', $tahun . '-01-01')
-->get();
+        // Laporan dihitung per TENANT (satu tenant = satu baris), karena
+        // periode, kontrak, dan aktivasi berjalan sendiri-sendiri.
+        $kerjaSamas = Tenant::with([
+            'kerjaSama',
+            'brand',
+            'lokasi',
+            'kontraks',
+            'kontrakTerbaru',
+            'aktivasi',
+            'progres',
+        ])
+            ->where(function ($q) use ($tahun) {
+                $q->where(function ($q2) use ($tahun) {
+                    $q2->whereDate('tanggal_mulai', '<=', $tahun . '-12-31')
+                        ->whereDate('tanggal_berakhir', '>=', $tahun . '-01-01');
+                });
+
+                // Tenant yang belum punya periode tetap tampil di tahun berjalan.
+                if ($tahun === (int) now()->year) {
+                    $q->orWhere(function ($q2) {
+                        $q2->whereNull('tanggal_mulai')->orWhereNull('tanggal_berakhir');
+                    });
+                }
+            })
+            ->get();
 
         /*
         |--------------------------------------------------------------------------
@@ -148,9 +162,7 @@ class LaporanController extends Controller
 
         $nomorKontrakMitra = $kontrak->nomor_kontrak_mitra ?? null;
 
-        $baFinal = $ks->berita_acara_final_path ?? null;
-
-        $baLengkap = filled($baFinal);
+        $baLengkap = $ks->baFinalTersedia();
 
         $kontrakLengkap = filled($nomorKontrakMitra);
 
@@ -158,7 +170,7 @@ class LaporanController extends Controller
 
         return [
             'kerja_sama' => $ks,
-            'tenant' => $ks->tenant,
+            'tenant' => $ks,
             'lokasi' => $ks->lokasi,
             'kontrak' => $kontrak,
             'status_laporan' => $statusLaporan,
@@ -257,14 +269,12 @@ class LaporanController extends Controller
 |--------------------------------------------------------------------------
 */
 
+$idTenantLaporan = $kerjaSamas->pluck('id');
+
 $kontrakPeriode = Kontrak::with([
-    'kerjaSama.lokasi',
+    'tenant.lokasi',
 ])
-->whereHas('kerjaSama', function ($query) use ($tahun) {
-    $query
-        ->whereDate('tanggal_mulai', '<=', $tahun . '-12-31')
-        ->whereDate('tanggal_berakhir', '>=', $tahun . '-01-01');
-})
+->whereIn('tenant_id', $idTenantLaporan)
 ->get();
 
 $totalKontrak = $kontrakPeriode->count();
@@ -391,7 +401,7 @@ $kontrakProses = max(
 
 $komposisiJenisUsaha = $kontrakPeriode
     ->groupBy(function ($kontrak) {
-        return $kontrak->kerjaSama?->jenis_usaha ?: 'Lainnya';
+        return $kontrak->tenant?->jenis_usaha ?: 'Lainnya';
     })
     ->map(function ($items) {
         return $items->count();
@@ -406,7 +416,7 @@ $komposisiJenisUsaha = $kontrakPeriode
 
 $kontrakPerTerminal = $kontrakPeriode
     ->groupBy(function ($kontrak) {
-        return $kontrak->kerjaSama?->lokasi?->terminal
+        return $kontrak->tenant?->lokasi?->terminal
             ?: 'Tidak Diketahui';
     })
     ->map(function ($items) {
@@ -447,13 +457,13 @@ $dokumenKontrakBelumLengkap = max(
 */
 
 $kerjaSamaDisetujui = $kerjaSamas
-    ->where('status', 'Disetujui');
+    ->filter(fn ($t) => $t->baTersedia());
 
 $totalBA = $kerjaSamaDisetujui->count();
 
 $baLengkap = $kerjaSamaDisetujui
     ->filter(function ($ks) {
-        return filled($ks->berita_acara_final_path);
+        return $ks->baFinalTersedia();
     })
     ->count();
 
@@ -500,24 +510,28 @@ $baBelumLengkap = max(
         ));
     }
 
-    public function show(KerjaSama $kerjaSama)
+    public function show(Tenant $tenant)
     {
-        $kerjaSama->load([
-            'tenant',
+        $tenant->load([
+            'kerjaSama',
+            'brand',
             'lokasi',
-            'kontrakTerbaru',
+            'kontraks',
             'aktivasis',
             'progres',
             'aktivasiRiwayats.user',
         ]);
 
+        $kerjaSama = $tenant->kerjaSama;
+
         $tagihan = PendapatanTagihan::with('tenant')
-            ->where('kerja_sama_id', $kerjaSama->id)
+            ->where('tenant_id', $tenant->id)
             ->orderByDesc('tahun')
             ->orderByDesc('bulan')
             ->get();
 
         return view('laporan.detail', compact(
+            'tenant',
             'kerjaSama',
             'tagihan'
         ));
@@ -636,27 +650,38 @@ $baBelumLengkap = max(
     $deskripsi = '';
     $data = collect();
 
-    // Data kerja sama pada periode yang dipilih.
-    $kerjaSamas = KerjaSama::with([
-        'tenant',
+    // Periode ada di tenant, jadi seluruh drill-down dihitung per TENANT.
+    $dalamPeriode = function ($q) use ($tahun) {
+        $q->where(function ($q2) use ($tahun) {
+            $q2->whereDate('tanggal_mulai', '<=', $tahun . '-12-31')
+                ->whereDate('tanggal_berakhir', '>=', $tahun . '-01-01');
+        });
+
+        // Tenant tanpa periode tetap tampil di tahun berjalan (sama seperti halaman utama).
+        if ($tahun === (int) now()->year) {
+            $q->orWhere(function ($q2) {
+                $q2->whereNull('tanggal_mulai')->orWhereNull('tanggal_berakhir');
+            });
+        }
+    };
+
+    $kerjaSamas = Tenant::with([
+        'kerjaSama',
+        'brand',
         'lokasi',
         'kontrakTerbaru',
         'aktivasi',
     ])
-        ->whereDate('tanggal_mulai', '<=', $tahun . '-12-31')
-        ->whereDate('tanggal_berakhir', '>=', $tahun . '-01-01')
+        ->where($dalamPeriode)
         ->get();
 
     // Data kontrak pada periode yang dipilih.
     $kontrakPeriode = Kontrak::with([
-        'kerjaSama.tenant',
-        'kerjaSama.lokasi',
+        'tenant.kerjaSama',
+        'tenant.brand',
+        'tenant.lokasi',
     ])
-        ->whereHas('kerjaSama', function ($query) use ($tahun) {
-            $query
-                ->whereDate('tanggal_mulai', '<=', $tahun . '-12-31')
-                ->whereDate('tanggal_berakhir', '>=', $tahun . '-01-01');
-        })
+        ->whereHas('tenant', $dalamPeriode)
         ->get();
 
     /*
@@ -665,23 +690,23 @@ $baBelumLengkap = max(
     |--------------------------------------------------------------------------
     */
 
-    $buatBaris = function ($kerjaSama, $kontrak = null, $status = null, $keterangan = null) {
-        $tenant = $kerjaSama->tenant;
-        $lokasi = $kerjaSama->lokasi;
+    $buatBaris = function ($tenant, $kontrak = null, $status = null, $keterangan = null) {
+        $lokasi = $tenant->lokasi;
 
         return [
-            'id' => $kerjaSama->id,
-            'nomor_kerja_sama' => $kerjaSama->nomor_kerja_sama ?? '-',
-            'mitra_usaha' => $kerjaSama->mitra_usaha ?? '-',
-            'brand' => $tenant?->brand ?? '-',
-            'nama_tenant' => $tenant?->nama_tenant ?? '-',
-            'jenis_usaha' => $kerjaSama->jenis_usaha ?? '-',
-            'terminal' => $lokasi?->terminal ?? '-',
-            'kode_ruang' => $lokasi?->kode_ruang ?? '-',
-            'nomor_kontrak' => $kontrak?->nomor_kontrak_mitra ?? '-',
+            'id' => $tenant->id,
+            'nomor_kerja_sama' => $tenant->nomor_kerja_sama_tampil,
+            'mitra_usaha' => $tenant->kerjaSama?->mitra_usaha ?? $tenant->mitra_usaha ?? '-',
+            // Nama brand untuk ditampilkan (bukan objek/kode relasi).
+            'brand' => $tenant->nama_tampilan ?: '-',
+            'mulai' => $tenant->tanggal_mulai?->format('d M Y') ?? '-',
+            'berakhir' => $tenant->tanggal_berakhir?->format('d M Y') ?? '-',
+            'terminal' => $lokasi?->terminal ?: '-',
+            'kode_ruang' => $lokasi?->kode_tampilan ?: ($lokasi?->kode_ruang ?: '-'),
+            'nomor_kontrak' => $kontrak?->nomor_kontrak_mitra ?: '-',
             'status' => $status ?? $kontrak?->status ?? '-',
             'keterangan' => $keterangan ?? '-',
-            'url' => route('laporan.detail', $kerjaSama->id),
+            'url' => route('laporan.detail', $tenant->id),
         ];
     };
 
@@ -699,7 +724,7 @@ $baBelumLengkap = max(
 
             $data = $kontrakPeriode->map(function ($kontrak) use ($buatBaris) {
                 return $buatBaris(
-                    $kontrak->kerjaSama,
+                    $kontrak->tenant,
                     $kontrak,
                     $kontrak->status
                 );
@@ -724,7 +749,7 @@ $baBelumLengkap = max(
 
             $data = $filtered->map(function ($kontrak) use ($buatBaris) {
                 return $buatBaris(
-                    $kontrak->kerjaSama,
+                    $kontrak->tenant,
                     $kontrak,
                     $kontrak->status
                 );
@@ -741,11 +766,11 @@ $baBelumLengkap = max(
 
             $data = $kontrakPeriode
                 ->filter(function ($kontrak) use ($value) {
-                    return $kontrak->kerjaSama?->lokasi?->terminal === $value;
+                    return $kontrak->tenant?->lokasi?->terminal === $value;
                 })
                 ->map(function ($kontrak) use ($buatBaris) {
                     return $buatBaris(
-                        $kontrak->kerjaSama,
+                        $kontrak->tenant,
                         $kontrak,
                         $kontrak->status
                     );
@@ -761,10 +786,10 @@ $baBelumLengkap = max(
                 ? 'Kerja Sama Sudah Aktif'
                 : 'Kerja Sama Belum Aktif';
 
-            $deskripsi = 'Daftar kerja sama berdasarkan status aktivasi sistem pada tahun ' . $tahun . '.';
+            $deskripsi = 'Daftar tenant berdasarkan status aktivasi sistem pada tahun ' . $tahun . '.';
 
             $filtered = $kerjaSamas->filter(function ($ks) use ($value) {
-                $sudahAktif = $ks->aktivasi?->status === 'Disetujui';
+                $sudahAktif = $ks->statusKontrakSistem() === 'Aktif';
 
                 return $value === 'aktif'
                     ? $sudahAktif
@@ -775,7 +800,7 @@ $baBelumLengkap = max(
                 return $buatBaris(
                     $ks,
                     $ks->kontrakTerbaru,
-                    $ks->aktivasi?->status ?? 'Belum Aktif'
+                    $ks->statusAktivasi()
                 );
             });
             break;
@@ -796,7 +821,7 @@ $baBelumLengkap = max(
                     return $buatBaris(
                         $ks,
                         $ks->kontrakTerbaru,
-                        $ks->aktivasi?->status ?? 'Belum Aktif'
+                        $ks->statusAktivasi()
                     );
                 });
             break;
@@ -854,7 +879,7 @@ $baBelumLengkap = max(
                 ->where('status_perpanjangan', $statusPerpanjangan)
                 ->map(function ($kontrak) use ($buatBaris) {
                     return $buatBaris(
-                        $kontrak->kerjaSama,
+                        $kontrak->tenant,
                         $kontrak,
                         $kontrak->status,
                         $kontrak->status_perpanjangan
@@ -883,7 +908,7 @@ $baBelumLengkap = max(
                 })
                 ->map(function ($kontrak) use ($buatBaris) {
                     return $buatBaris(
-                        $kontrak->kerjaSama,
+                        $kontrak->tenant,
                         $kontrak,
                         $kontrak->status,
                         filled($kontrak->nomor_kontrak_mitra)
@@ -905,9 +930,9 @@ $baBelumLengkap = max(
             $deskripsi = 'Daftar kerja sama yang telah disetujui berdasarkan kelengkapan berita acara final.';
 
             $data = $kerjaSamas
-                ->where('status', 'Disetujui')
+                ->filter(fn ($ks) => $ks->statusAktivasi() === 'Disetujui')
                 ->filter(function ($ks) use ($value) {
-                    $lengkap = filled($ks->berita_acara_final_path);
+                    $lengkap = $ks->baFinalTersedia();
 
                     return $value === 'lengkap'
                         ? $lengkap
@@ -917,8 +942,8 @@ $baBelumLengkap = max(
                     return $buatBaris(
                         $ks,
                         $ks->kontrakTerbaru,
-                        $ks->aktivasi?->status ?? '-',
-                        filled($ks->berita_acara_final_path)
+                        $ks->statusAktivasi(),
+                        $ks->baFinalTersedia()
                             ? 'Lengkap'
                             : 'Belum Lengkap'
                     );
@@ -957,10 +982,100 @@ public function exportExcel(Request $request)
     $view = $this->index($request);
     $data = $view->getData();
 
-    return Excel::download(
-        new LaporanExport($data),
-        'Laporan-AeroTrack-' . $data['tahun'] . '.xlsx'
-    );
-}
-}
+    $judul = fn (string $teks) => ['__gaya' => 'judul', 'sel' => [$teks]];
+    $seksi = fn (string $teks) => ['__gaya' => 'seksi', 'sel' => [$teks, '', '', '', '', '', '', '', '', '']];
+    $kepala = fn (array $kolom) => ['__gaya' => 'kepala', 'sel' => $kolom];
+    $isi = fn (array $kolom) => ['__gaya' => 'isi', 'sel' => $kolom];
+    $kosong = ['sel' => []];
 
+    // ---------- Sheet 1: Ringkasan ----------
+    $ringkasan = [
+        $judul('LAPORAN AEROTRACK'),
+        ['Periode Tahun', (int) $data['tahun']],
+        ['Dicetak', now()->format('d M Y H:i')],
+        $kosong,
+        $seksi('RINGKASAN KONTRAK'),
+        $kepala(['Keterangan', 'Jumlah']),
+        $isi(['Total Kontrak', (int) $data['totalKontrak']]),
+        $isi(['Kontrak Aktif', (int) $data['kontrakAktif']]),
+        $isi(['Kontrak Nonaktif', (int) $data['kontrakNonaktif']]),
+        $isi(['Kontrak Proses', (int) $data['kontrakProses']]),
+        $kosong,
+        $seksi('AKTIVASI TENANT'),
+        $kepala(['Keterangan', 'Jumlah']),
+        $isi(['Total Tenant', (int) $data['totalKerjaSama']]),
+        $isi(['Sistem Aktif', (int) $data['totalSistemAktif']]),
+        $isi(['Progress Aktivasi (%)', (float) $data['progressAktivasi']]),
+        $kosong,
+        $seksi('PROGRESS AKTIVASI PER TERMINAL'),
+        $kepala(['Terminal', 'Total Tenant', 'Aktif', 'Persentase (%)']),
+    ];
+
+    foreach ($data['progressTerminal'] as $namaTerminal => $d) {
+        $ringkasan[] = $isi([
+            $namaTerminal,
+            (int) $d['total'],
+            (int) $d['aktif'],
+            (float) $d['persentase'],
+        ]);
+    }
+
+    $ringkasan[] = $kosong;
+    $ringkasan[] = $seksi('KELENGKAPAN DOKUMEN');
+    $ringkasan[] = $kepala(['Keterangan', 'Jumlah']);
+    $ringkasan[] = $isi(['Dokumen Kontrak Lengkap', (int) $data['dokumenKontrakLengkap']]);
+    $ringkasan[] = $isi(['Dokumen Kontrak Belum Lengkap', (int) $data['dokumenKontrakBelumLengkap']]);
+    $ringkasan[] = $isi(['Total Berita Acara', (int) $data['totalBA']]);
+    $ringkasan[] = $isi(['Berita Acara Final Lengkap', (int) $data['baLengkap']]);
+    $ringkasan[] = $isi(['Berita Acara Final Belum Lengkap', (int) $data['baBelumLengkap']]);
+
+    // ---------- Sheet 2: Daftar tenant ----------
+    $daftar = [
+        $kepala([
+            'No.', 'No. Kerja Sama', 'Mitra Usaha', 'Brand', 'Mulai Kontrak', 'Berakhir Kontrak',
+            'Terminal', 'Kode Ruang', 'No. Kontrak Mitra', 'Status Kontrak',
+            'Status Aktivasi', 'Kelengkapan Dokumen',
+        ]),
+    ];
+
+    foreach ($data['laporan'] as $i => $item) {
+        $ks = $item['kerja_sama'];
+        $lokasi = $item['lokasi'];
+        $kontrak = $item['kontrak'];
+
+        $daftar[] = $isi([
+            $i + 1,
+            $ks->nomor_kerja_sama_tampil,
+            $ks->kerjaSama?->mitra_usaha ?? $ks->mitra_usaha ?? '-',
+            $ks->nama_tampilan ?: '-',
+            $ks->tanggal_mulai?->format('d/m/Y') ?? '-',
+            $ks->tanggal_berakhir?->format('d/m/Y') ?? '-',
+            $lokasi?->terminal ?: '-',
+            $lokasi?->kode_tampilan ?: ($lokasi?->kode_ruang ?: '-'),
+            $kontrak?->nomor_kontrak_mitra ?: '-',
+            $item['status_laporan'],
+            $ks->statusAktivasi(),
+            $item['dokumen_lengkap'] ? 'Lengkap' : 'Belum Lengkap',
+        ]);
+    }
+
+    try {
+        $path = XlsxSederhana::buat([
+            'Ringkasan' => $ringkasan,
+            'Daftar Tenant' => $daftar,
+        ]);
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->with('error', 'File Excel gagal dibuat: ' . $e->getMessage());
+    }
+
+    return response()
+        ->download(
+            $path,
+            'Laporan-AeroTrack-' . $data['tahun'] . '.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        )
+        ->deleteFileAfterSend(true);
+}
+}

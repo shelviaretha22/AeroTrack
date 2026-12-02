@@ -154,7 +154,7 @@
                     <a
                         href="{{ route('tenant.index') }}"
                         @click="sidebarOpen = false"
-                        class="group flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-sm font-medium {{ request()->routeIs('tenant.*') ? 'bg-white/10 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white' }} transition"
+                        class="group flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-sm font-medium {{ (request()->routeIs('tenant.*') && ! request()->routeIs('tenant.lokasi.*')) ? 'bg-white/10 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white' }} transition"
                         >
                         <svg
                             xmlns="http://www.w3.org/2000/svg"
@@ -177,7 +177,7 @@
                     {{-- LOKASI --}}
                     <a
                         href="{{ route('lokasi.index') }}"
-                        class="group flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-sm font-medium {{ request()->routeIs('lokasi.*', 'kerja-sama.lokasi.*') ? 'bg-white/10 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white' }} transition"
+                        class="group flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-sm font-medium {{ request()->routeIs('lokasi.*', 'kerja-sama.lokasi.*', 'tenant.lokasi.*') ? 'bg-white/10 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white' }} transition"
                     >
                         <svg
                             xmlns="http://www.w3.org/2000/svg"
@@ -449,7 +449,7 @@
                         <h1
                             class="text-base sm:text-lg font-bold text-[#365F65]"
                         >
-                            @yield('page-title', 'Dashboard')
+                            @yield('page-title', 'AeroTrack')
                         </h1>
                     </div>
                 </div>

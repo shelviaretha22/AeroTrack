@@ -587,6 +587,7 @@ public function drilldown(Request $request)
         $kandidatKontrak = $kandidatKontrak->filter(function ($tenant) use ($keyword) {
 
             $nilaiPencarian = [
+                $tenant->nomor_kerja_sama,
                 $tenant->kerjaSama?->nomor_kerja_sama,
                 $tenant->mitra_usaha,
                 $tenant->nama_tenant,
@@ -1050,7 +1051,7 @@ $jenisUsahaTersedia = $jenisUsahaKontrak
         // Simpan snapshot agar perubahan data master
         // tidak mengubah isi dokumen kontrak yang sudah dibuat.
         $dataKerjaSama = [
-            'nomor_kerja_sama' => $kerjaSama->nomor_kerja_sama,
+            'nomor_kerja_sama' => $tenant?->nomor_kerja_sama ?: $kerjaSama->nomor_kerja_sama,
             'mitra_usaha' => $kerjaSama->mitra_usaha,
             'brand' => $tenant?->brand?->nama_brand ?? $kerjaSama->brand,
             'jenis_usaha' => $tenant?->jenis_usaha ?? $kerjaSama->jenis_usaha,
@@ -3416,7 +3417,7 @@ public function dokumenPengakhiran($id)
 
         if ($kerjaSama) {
             $dataUpdate['data_kerja_sama_snapshot'] = [
-                'nomor_kerja_sama' => $kerjaSama->nomor_kerja_sama,
+                'nomor_kerja_sama' => $tenant?->nomor_kerja_sama ?: $kerjaSama->nomor_kerja_sama,
                 'mitra_usaha' => $kerjaSama->mitra_usaha,
                 'brand' => $tenant?->brand?->nama_brand ?? $kerjaSama->brand,
                 'jenis_usaha' => $tenant?->jenis_usaha ?? $kerjaSama->jenis_usaha,

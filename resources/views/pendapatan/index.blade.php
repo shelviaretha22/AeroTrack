@@ -3,6 +3,9 @@
 @section('page-title', 'Pendapatan')
 
 @section('content')
+@if (session('error'))
+    <div class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700" role="alert">{{ session('error') }}</div>
+@endif
 
 @php
     $namaBulan = [
@@ -259,6 +262,13 @@
                     >
                         Reset
                     </a>
+
+                    <a
+                        href="{{ route('pendapatan.export', request()->query()) }}"
+                        class="rounded-xl border border-[#365F65] bg-white px-5 py-2.5 text-sm font-semibold text-[#365F65] transition hover:bg-[#F3F6F5]"
+                    >
+                        Unduh Excel
+                    </a>
                 </div>
 
             </form>
@@ -288,12 +298,12 @@
 
                 $totalTenant = $daftarTagihan->sum('jumlah_tagihan');
 
-                // Masa kontrak (dari data Kerja Sama).
-                $kontrakMulai = $kerjaSama?->tanggal_mulai
-                    ? \Carbon\Carbon::parse($kerjaSama->tanggal_mulai)->locale('id')
+                // Masa kontrak (dari data tenant).
+                $kontrakMulai = $tenant?->tanggal_mulai
+                    ? \Carbon\Carbon::parse($tenant->tanggal_mulai)->locale('id')
                     : null;
-                $kontrakBerakhir = $kerjaSama?->tanggal_berakhir
-                    ? \Carbon\Carbon::parse($kerjaSama->tanggal_berakhir)->locale('id')
+                $kontrakBerakhir = $tenant?->tanggal_berakhir
+                    ? \Carbon\Carbon::parse($tenant->tanggal_berakhir)->locale('id')
                     : null;
                 $durasiKontrak = null;
                 if ($kontrakMulai && $kontrakBerakhir) {
@@ -326,7 +336,7 @@
                             <div class="flex flex-wrap items-center gap-2">
 
                                 <h3 class="text-lg font-bold text-[#365F65]">
-                                    {{ $tenant->nama_tenant ?? '-' }}
+                                    {{ $tenant->nama_tampilan ?? "-" }}
                                 </h3>
 
                                 <span class="rounded-full bg-[#EAF1F0] px-3 py-1 text-xs font-semibold text-[#527D82]">
@@ -340,7 +350,7 @@
                             </p>
 
                             <p class="mt-1 text-xs text-[#A0B3B0]">
-                                {{ $kerjaSama->nomor_kerja_sama ?? '-' }}
+                                {{ $tenant?->nomor_kerja_sama_tampil ?? '-' }}
                             </p>
 
                             {{-- MASA KONTRAK --}}

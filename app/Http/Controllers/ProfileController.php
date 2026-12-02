@@ -55,7 +55,7 @@ class ProfileController extends Controller
             ];
         });
 
-        $aktivitasTerakhir = AktivasiRiwayat::with('kerjaSama')
+        $aktivitasTerakhir = AktivasiRiwayat::with('tenant')
             ->where('user_id', $user->id)
             ->latest()
             ->limit(8)

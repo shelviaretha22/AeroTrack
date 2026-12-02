@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuditLog;
 use App\Models\KerjaSama;
+use App\Models\Tenant;
 use App\Models\Lokasi;
 use App\Models\NotifikasiDibaca;
 use App\Models\User;
@@ -157,13 +158,14 @@ class NotifikasiService
         $hariIni = now()->startOfDay();
         $items = [];
 
-        $kerjaSamas = KerjaSama::with([
-            'tenant', 'lokasi', 'aktivasi', 'kontrakTerbaru',
+        // Notifikasi dibuat per TENANT (satu tenant = satu aktivasi).
+        $tenants = Tenant::with([
+            'kerjaSama', 'brand', 'lokasi', 'aktivasi', 'kontraks',
         ])->get();
 
-        foreach ($kerjaSamas as $ks) {
-            $kode = 'KS-' . str_pad((string) $ks->id, 4, '0', STR_PAD_LEFT);
-            $nama = $ks->mitra_usaha ?: ($ks->brand ?: $kode);
+        foreach ($tenants as $ks) {
+            $kode = $ks->nomor_kerja_sama_tampil;
+            $nama = trim(($ks->kerjaSama?->mitra_usaha ?: $ks->mitra_usaha) . ' - ' . $ks->nama_tampilan, ' -') ?: $kode;
             $url = route('aktivasi.show', $ks->id);
             $statusAktivasi = $ks->statusAktivasi();
             $aktivasi = $ks->aktivasi;
@@ -209,16 +211,16 @@ class NotifikasiService
                 }
             }
 
-            // 3. BA tersedia, aktivasi belum diajukan.
+            // 3. BA final sudah diunggah, aktivasi belum diajukan.
             if ($statusAktivasi === 'Belum Diajukan') {
                 $items[] = [
                     'kunci' => 'siap-diajukan:' . $ks->id,
                     'jenis' => 'siap_diajukan',
                     'level' => 'sedang',
-                    'judul' => "BA {$nama} tersedia, aktivasi belum diajukan",
+                    'judul' => "BA {$nama} sudah final, aktivasi belum diajukan",
                     'pesan' => "Pengajuan aktivasi sudah bisa dibuat · {$kode}",
                     'url' => $url,
-                    'waktu' => ($ks->berita_acara_final_uploaded_at ?? $ks->updated_at)->toDateString(),
+                    'waktu' => ($ks->berita_acara_final_uploaded_at ?? $ks->kerjaSama?->berita_acara_final_uploaded_at ?? $ks->updated_at)->toDateString(),
                 ];
             }
 

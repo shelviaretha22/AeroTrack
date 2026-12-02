@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\KerjaSama;
 use App\Models\Lokasi;
+use App\Models\Tenant;
 use App\Models\PendapatanTagihan;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -11,8 +11,8 @@ use Illuminate\Pagination\LengthAwarePaginator;
 /**
  * Dashboard monitoring kontrak tenant.
  *
- * Satuan "kontrak" di dashboard = satu data Kerja Sama (sama dengan menu
- * Aktivasi), sehingga angkanya selalu sejalan dengan menu tersebut.
+ * Satuan "kontrak" di dashboard = satu TENANT (sama dengan menu Aktivasi),
+ * sehingga angkanya selalu sejalan dengan menu tersebut.
  * Semua card, chart, dan tabel dihitung dari SATU kumpulan data yang
  * sudah difilter, jadi selalu konsisten satu sama lain.
  */
@@ -54,17 +54,18 @@ class DashboardController extends Controller
         // (sama dengan definisi di menu Pendapatan).
         $diterimaPerKs = PendapatanTagihan::query()
             ->where('status_invoice', true)
-            ->selectRaw('kerja_sama_id, SUM(jumlah_tagihan) as total')
-            ->groupBy('kerja_sama_id')
-            ->pluck('total', 'kerja_sama_id');
+            ->selectRaw('tenant_id, SUM(jumlah_tagihan) as total')
+            ->groupBy('tenant_id')
+            ->pluck('total', 'tenant_id');
 
-        $semua = KerjaSama::with([
-            'tenant',
+        $semua = Tenant::with([
+            'kerjaSama',
+            'brand',
             'lokasi',
             'aktivasi',
             'progres',
             'kontrakTerbaru',
-        ])->get()->map(fn (KerjaSama $ks) => $this->susunBaris($ks, (float) ($diterimaPerKs[$ks->id] ?? 0)));
+        ])->get()->map(fn (Tenant $t) => $this->susunBaris($t, (float) ($diterimaPerKs[$t->id] ?? 0)));
 
         // ---- Filter (berlaku untuk seluruh bagian dashboard) ----
         $data = $semua->filter(function (array $b) use ($filter) {
@@ -165,36 +166,36 @@ class DashboardController extends Controller
     }
 
     /**
-     * Mengubah satu Kerja Sama menjadi baris data dashboard.
+     * Mengubah satu Tenant menjadi baris data dashboard.
      */
-    private function susunBaris(KerjaSama $ks, float $diterima = 0): array
+    private function susunBaris(Tenant $tenant, float $diterima = 0): array
     {
-        $tenant = $ks->tenant;
-        $lokasi = $ks->lokasi;
+        $lokasi = $tenant->lokasi;
 
-        $potensi = ($tenant && $tenant->gto !== null && $tenant->revenue_sharing !== null)
+        $potensi = ($tenant->gto !== null && $tenant->revenue_sharing !== null)
             ? round(((float) $tenant->gto * (float) $tenant->revenue_sharing) / 100, 2)
             : null;
 
         return [
-            'id'            => $ks->id,
-            'mitra'         => $ks->mitra_usaha ?: ($tenant->nama_tenant ?? '-'),
-            'brand'         => $ks->brand,
+            'id'            => $tenant->id,
+            'mitra'         => $tenant->kerjaSama?->mitra_usaha ?: ($tenant->mitra_usaha ?: '-'),
+            'brand'         => $tenant->nama_tampilan,
+            'nomor_ks'      => $tenant->nomor_kerja_sama_tampil,
             'terminal'      => (string) ($lokasi->terminal ?? ''),
             'lokasi'        => (string) ($lokasi->lokasi ?? ''),
             // Kode tampilan sesuai jenis usaha (mis. FB-01-001), sama seperti di halaman Lokasi.
             'kode_ruang'    => $lokasi
-                                ? $lokasi->kodeTampilanUntuk($ks->jenis_usaha ?: ($tenant->jenis_usaha ?? null))
+                                ? $lokasi->kodeTampilanUntuk($tenant->jenis_usaha ?: $tenant->brand?->jenis_usaha)
                                 : null,
-            'kategori'      => $ks->jenis_usaha,
-            'status'        => $this->tentukanStatus($ks),
-            'aktif'         => $ks->statusKontrakSistem() === 'Aktif',
+            'kategori'      => $tenant->jenis_usaha ?: $tenant->brand?->jenis_usaha,
+            'status'        => $this->tentukanStatus($tenant),
+            'aktif'         => $tenant->statusKontrakSistem() === 'Aktif',
             // Lintas = kontrak baru; Perpanjangan = tenant memilih memperpanjang.
-            'periode'       => $ks->kontrakTerbaru?->status_perpanjangan === 'Ingin Memperpanjang'
+            'periode'       => $tenant->kontrakTerbaru?->status_perpanjangan === 'Ingin Memperpanjang'
                                 ? 'Perpanjangan'
                                 : 'Lintas',
-            'nomor_kontrak' => $ks->kontrakTerbaru?->nomor_kontrak,
-            'no_konsumen'   => $ks->progres?->nomor_konsumen,
+            'nomor_kontrak' => $tenant->kontrakTerbaru?->nomor_kontrak,
+            'no_konsumen'   => $tenant->progres?->nomor_konsumen,
             'potensi'       => $potensi,
             'diterima'      => $diterima,
         ];
@@ -210,13 +211,9 @@ class DashboardController extends Controller
      *  Negosiasi      selain di atas (kerja sama/BA/kontrak masih disiapkan,
      *                 atau kerja sama/aktivasi ditolak dan perlu dinegosiasikan ulang)
      */
-    private function tentukanStatus(KerjaSama $ks): string
+    private function tentukanStatus(Tenant $tenant): string
     {
-        if ($ks->status === 'Ditolak') {
-            return 'Negosiasi';
-        }
-
-        return match ($ks->statusAktivasi()) {
+        return match ($tenant->statusAktivasi()) {
             'Disetujui'          => 'Aktif',
             'Menunggu Keputusan' => 'Proses Pusat',
             'Belum Diajukan'     => 'Proses Cabang',

@@ -38,7 +38,7 @@
 
     #tenant-report-page .report-chart-grid {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: minmax(0, 1fr);
         gap: 20px;
     }
 
@@ -135,7 +135,7 @@
 
     @media (min-width: 1280px) {
         #tenant-report-page .report-summary-grid {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-columns: repeat(3, minmax(0, 1fr));
         }
     }
 
@@ -215,7 +215,7 @@
         <form action="{{ route('tenant.laporan') }}"
               method="GET">
 
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
 
                 {{-- BASIS PERIODE --}}
                 <div>
@@ -264,28 +264,6 @@
                            id="tanggal_selesai"
                            value="{{ $filters['tanggal_selesai'] }}"
                            class="report-filter-input">
-                </div>
-
-                {{-- JENIS USAHA --}}
-                <div>
-                    <label for="jenis_usaha" class="report-filter-label">
-                        Jenis Usaha
-                    </label>
-
-                    <select name="jenis_usaha"
-                            id="jenis_usaha"
-                            class="report-filter-input">
-
-                        <option value="">Semua Jenis Usaha</option>
-
-                        @foreach ($opsiJenisUsaha as $jenis)
-                            <option value="{{ $jenis }}"
-                                {{ $filters['jenis_usaha'] === $jenis ? 'selected' : '' }}>
-                                {{ $jenis }}
-                            </option>
-                        @endforeach
-
-                    </select>
                 </div>
 
                 {{-- TERMINAL --}}
@@ -470,37 +448,6 @@
 
         </div>
 
-        {{-- JENIS USAHA --}}
-        <div class="report-card border-t-2 border-t-[#D6A14D]">
-
-            <p class="mb-3 text-xs font-semibold text-[#8BA5A2]">
-                Tenant per Jenis Usaha
-            </p>
-
-            @forelse ($distribusiJenisUsaha as $item)
-
-                <div class="mb-2 flex items-center justify-between gap-2">
-
-                    <span class="min-w-0 truncate text-xs text-[#527D82]">
-                        {{ $item['label'] }}
-                    </span>
-
-                    <span class="shrink-0 text-xs font-bold text-[#365F65]">
-                        {{ number_format($item['total'], 0, ',', '.') }}
-                    </span>
-
-                </div>
-
-            @empty
-
-                <p class="text-xs text-[#9AAEAB]">
-                    Belum ada data jenis usaha.
-                </p>
-
-            @endforelse
-
-        </div>
-
         {{-- TERMINAL --}}
         <div class="report-card border-t-2 border-t-[#7895A0]">
 
@@ -536,59 +483,6 @@
 
     {{-- GRAFIK DISTRIBUSI --}}
     <section class="report-chart-grid mb-6">
-
-        {{-- DISTRIBUSI JENIS USAHA --}}
-        <div class="report-card">
-
-            <div class="mb-5">
-
-                <h3 class="text-sm font-bold text-[#365F65]">
-                    Distribusi Tenant per Jenis Usaha
-                </h3>
-
-                <p class="mt-1 text-xs text-[#8BA5A2]">
-                    Jumlah tenant berdasarkan kategori jenis usaha.
-                </p>
-
-            </div>
-
-            @forelse ($distribusiJenisUsaha as $item)
-
-                <div class="mb-5">
-
-                    <div class="mb-2 flex items-center justify-between gap-3">
-
-                        <span class="text-xs font-medium text-[#527D82]">
-                            {{ $item['label'] }}
-                        </span>
-
-                        <span class="text-xs font-bold text-[#365F65]">
-                            {{ number_format($item['total'], 0, ',', '.') }} Tenant
-                        </span>
-
-                    </div>
-
-                    <div class="report-bar-track">
-
-                        <div class="report-bar"
-                             style="width: {{ ($item['total'] / $maksJenisUsaha) * 100 }}%">
-                        </div>
-
-                    </div>
-
-                </div>
-
-            @empty
-
-                <div class="rounded-xl border border-dashed border-[#DCE6E4] p-8 text-center">
-                    <p class="text-xs text-[#8BA5A2]">
-                        Belum ada data untuk ditampilkan.
-                    </p>
-                </div>
-
-            @endforelse
-
-        </div>
 
         {{-- DISTRIBUSI TERMINAL --}}
         <div class="report-card">
@@ -683,7 +577,6 @@
                         <th>Nama Tenant</th>
                         <th>Mitra Usaha</th>
                         <th>Brand</th>
-                        <th>Jenis Usaha</th>
                         <th>Terminal</th>
                         <th>Lokasi</th>
                         <th>Tanggal Pengajuan</th>
@@ -721,10 +614,6 @@
 
                             <td>
                                 {{ $kerjaSama?->brand ?: '-' }}
-                            </td>
-
-                            <td>
-                                {{ $tenant->jenis_usaha ?: '-' }}
                             </td>
 
                             <td>

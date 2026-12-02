@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\KerjaSama;
+use App\Models\Tenant;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -10,7 +10,7 @@ use Illuminate\Support\Collection;
 
 /**
  * Analisis Aktivasi untuk eksekutif (SIE): drilldown dan what-if.
- * Semua angka dihitung langsung dari data kerja sama, aktivasi, dan tenant;
+ * Semua angka dihitung langsung dari data tenant dan aktivasinya (satu tenant = satu aktivasi);
  * tidak ada data yang diubah di sini.
  */
 class AktivasiAnalisisController extends Controller
@@ -24,7 +24,7 @@ class AktivasiAnalisisController extends Controller
     public function drilldown(Request $request): JsonResponse
     {
         $request->validate([
-            'status'      => ['nullable', 'string', 'in:' . implode(',', KerjaSama::STATUS_AKTIVASI)],
+            'status'      => ['nullable', 'string', 'in:' . implode(',', Tenant::STATUS_AKTIVASI)],
             'terminal'    => ['nullable', 'string', 'max:100'],
             'kerja_sama'  => ['nullable', 'integer', 'min:1'],
         ]);
@@ -42,17 +42,17 @@ class AktivasiAnalisisController extends Controller
 
         $data = $status === ''
             ? $semua
-            : $semua->filter(fn (KerjaSama $ks) => $ks->statusAktivasi() === $status);
+            : $semua->filter(fn (Tenant $ks) => $ks->statusAktivasi() === $status);
 
         if ($status !== '' && $terminal !== '') {
-            $data = $data->filter(fn (KerjaSama $ks) => $this->terminalDari($ks) === $terminal);
+            $data = $data->filter(fn (Tenant $ks) => $this->terminalDari($ks) === $terminal);
 
             return $this->levelDaftar($data);
         }
 
         if ($status === '') {
             // Semua status tampil (termasuk yang 0) agar urutannya selalu sama.
-            $kelompok = collect(KerjaSama::STATUS_AKTIVASI)->mapWithKeys(
+            $kelompok = collect(Tenant::STATUS_AKTIVASI)->mapWithKeys(
                 fn ($s) => [$s => $semua->filter(fn ($ks) => $ks->statusAktivasi() === $s)]
             );
 
@@ -60,7 +60,7 @@ class AktivasiAnalisisController extends Controller
         }
 
         $kelompok = $data
-            ->groupBy(fn (KerjaSama $ks) => $this->terminalDari($ks))
+            ->groupBy(fn (Tenant $ks) => $this->terminalDari($ks))
             ->sortKeys();
 
         return $this->levelKelompok('terminal', 'Terminal', $kelompok, $data);
@@ -100,10 +100,11 @@ class AktivasiAnalisisController extends Controller
 
     private function levelDaftar(Collection $data): JsonResponse
     {
-        $daftar = $data->map(fn (KerjaSama $ks) => [
+        $daftar = $data->map(fn (Tenant $ks) => [
             'id'        => $ks->id,
-            'mitra'     => $ks->mitra_usaha,
-            'brand'     => $ks->brand,
+            'mitra'     => $ks->kerjaSama?->mitra_usaha ?? $ks->mitra_usaha,
+            'brand'     => $ks->nama_tampilan,
+            'nomor_ks'  => $ks->nomor_kerja_sama_tampil,
             'nomor'     => $ks->aktivasi?->nomor_pengajuan,
             'tanggal'   => $ks->aktivasi?->tanggal_pengajuan?->format('d M Y'),
             'umur_hari' => $this->umurHari($ks),
@@ -150,8 +151,8 @@ class AktivasiAnalisisController extends Controller
             'riwayat'   => $riwayat,
             'ks'        => [
                 'id'     => $ks->id,
-                'mitra'  => $ks->mitra_usaha,
-                'brand'  => $ks->brand,
+                'mitra'  => $ks->kerjaSama?->mitra_usaha ?? $ks->mitra_usaha,
+                'brand'  => $ks->nama_tampilan,
                 'status' => $ks->statusAktivasi(),
                 'sistem' => $ks->statusKontrakSistem(),
                 'url'    => route('aktivasi.show', $ks->id),
@@ -189,9 +190,8 @@ class AktivasiAnalisisController extends Controller
         $total = $semua->count();
 
         // Potensi pendapatan per bulan = GTO x revenue sharing (sama dengan Dashboard).
-        $potensi = fn (Collection $c) => (float) $c->sum(fn (KerjaSama $ks) => $ks->tenant
-            && $ks->tenant->gto !== null && $ks->tenant->revenue_sharing !== null
-                ? (float) $ks->tenant->gto * (float) $ks->tenant->revenue_sharing / 100
+        $potensi = fn (Collection $c) => (float) $c->sum(fn (Tenant $ks) => $ks->gto !== null && $ks->revenue_sharing !== null
+                ? (float) $ks->gto * (float) $ks->revenue_sharing / 100
                 : 0);
 
         $tambahMenunggu = (int) round($menunggu->count() * $p1 / 100);
@@ -213,7 +213,7 @@ class AktivasiAnalisisController extends Controller
 
         // Pengajuan yang menunggu lebih lama dari batas SLA.
         $menungguUmur = $menunggu
-            ->map(fn (KerjaSama $ks) => ['ks' => $ks, 'umur' => $this->umurHari($ks)])
+            ->map(fn (Tenant $ks) => ['ks' => $ks, 'umur' => $this->umurHari($ks)])
             ->filter(fn ($r) => $r['umur'] !== null)
             ->sortByDesc('umur')
             ->values();
@@ -250,7 +250,7 @@ class AktivasiAnalisisController extends Controller
                 'terlama'    => $menungguUmur->take(5)->map(fn ($r) => [
                     'id'    => $r['ks']->id,
                     'nomor' => $r['ks']->aktivasi?->nomor_pengajuan,
-                    'mitra' => $r['ks']->mitra_usaha,
+                    'mitra' => ($r['ks']->kerjaSama?->mitra_usaha ?? $r['ks']->mitra_usaha) . ' - ' . $r['ks']->nama_tampilan,
                     'umur'  => $r['umur'],
                     'lewat' => $r['umur'] > $sla,
                     'url'   => route('aktivasi.show', $r['ks']->id),
@@ -269,12 +269,12 @@ class AktivasiAnalisisController extends Controller
      */
     private function semuaKerjaSama(): Collection
     {
-        return KerjaSama::with(['tenant', 'lokasi', 'aktivasi', 'kontrakTerbaru'])
+        return Tenant::with(['kerjaSama', 'brand', 'lokasi', 'aktivasi', 'kontraks'])
             ->latest()
             ->get();
     }
 
-    private function terminalDari(KerjaSama $ks): string
+    private function terminalDari(Tenant $ks): string
     {
         return $ks->lokasi?->terminal ?: self::TANPA_LOKASI;
     }
@@ -283,7 +283,7 @@ class AktivasiAnalisisController extends Controller
      * Umur pengajuan dalam hari: sampai tanggal keputusan bila sudah diputuskan,
      * selain itu sampai hari ini. Null bila belum pernah diajukan.
      */
-    private function umurHari(KerjaSama $ks): ?int
+    private function umurHari(Tenant $ks): ?int
     {
         $aktivasi = $ks->aktivasi;
 

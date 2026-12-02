@@ -45,7 +45,8 @@
 
     $nomorKontrakMitra = $kontrak?->nomor_kontrak_mitra ?? '';
 
-    $nomorKerjaSama = $kerjaSama?->nomor_kerja_sama
+    $nomorKerjaSama = ($tenant?->nomor_kerja_sama ?? null)
+    ?: $kerjaSama?->nomor_kerja_sama
     ?: (
         $kerjaSama
             ? 'KS-' . str_pad($kerjaSama->id, 5, '0', STR_PAD_LEFT)
@@ -72,12 +73,13 @@ $nomorBAK = old(
         ?? $tenant?->mitra_usaha
         ?? '-';
 
-    $brand = $kerjaSama?->brand
-        ?? $tenant?->nama_tenant
+    $brand = $tenant?->nama_tampilan
+        ?? $kerjaSama?->brand
         ?? '-';
 
-    $jenisUsaha = $kerjaSama?->jenis_usaha
-        ?? $tenant?->jenis_usaha
+    // Kegiatan usaha berupa kalimat (bukan kategori), diturunkan dari jenis usaha tenant.
+    $jenisUsaha = $tenant?->kegiatan_usaha
+        ?? $kerjaSama?->jenis_usaha
         ?? '-';
 
     $npwp = $tenant?->npwp ?? '-';
@@ -1211,16 +1213,6 @@ $nomorBAK = old(
                     type="text"
                     class="form-control-custom"
                     value="{{ $brand }}"
-                    readonly
-                >
-            </div>
-
-            <div class="form-group">
-                <label class="form-label">Kegiatan Usaha</label>
-                <input
-                    type="text"
-                    class="form-control-custom"
-                    value="{{ $jenisUsaha }}"
                     readonly
                 >
             </div>
@@ -2586,7 +2578,7 @@ $nomorBAK = old(
     </p>
 
     <p>
-        UNTUK KEGIATAN USAHA {{ $jenisUsaha }}
+        UNTUK KEGIATAN USAHA {{ mb_strtoupper($jenisUsaha) }}
     </p>
 
     <p>

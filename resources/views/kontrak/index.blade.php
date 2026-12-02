@@ -1063,7 +1063,7 @@ document.addEventListener('DOMContentLoaded', function () {
         id="formFilterKontrak"
         method="GET"
         action="{{ route('kontrak') }}"
-        class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+        class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
     >
 
         {{-- PENCARIAN --}}
@@ -1119,27 +1119,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 @foreach ($terminalTersedia as $terminal)
                     <option value="{{ $terminal }}" {{ request('terminal') == $terminal ? 'selected' : '' }}>
                         {{ $terminal }}
-                    </option>
-                @endforeach
-            </select>
-        </div>
-
-        {{-- JENIS USAHA --}}
-        <div>
-            <label for="jenis_usaha" class="mb-1.5 block text-xs font-semibold text-[#527D82]">
-                Jenis Usaha
-            </label>
-
-            <select
-                id="jenis_usaha"
-                name="jenis_usaha"
-                class="filter-otomatis w-full rounded-xl border border-[#DCE6E4] bg-[#F8FAF9] px-3 py-3 text-sm text-[#365F65]"
-            >
-                <option value="">Semua Jenis</option>
-
-                @foreach ($jenisUsahaTersedia as $jenis)
-                    <option value="{{ $jenis }}" {{ request('jenis_usaha') == $jenis ? 'selected' : '' }}>
-                        {{ $jenis }}
                     </option>
                 @endforeach
             </select>
@@ -1297,6 +1276,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         'Nomor Kerja Sama',
                         'Mitra',
                         'Brand dan Tenant',
+                        'Masa Kontrak',
                         'Status',
                         'Aksi',
                         'Keterangan',
@@ -1477,33 +1457,23 @@ document.addEventListener('DOMContentLoaded', function () {
                                 </td>
 
 
-                                {{-- NOMOR KERJA SAMA: ROWSPAN --}}
+                                {{-- NOMOR KERJA SAMA: per tenant (awalan sama, akhiran berbeda) --}}
+                                <td class="border-l border-r border-[#EEF2F1] px-4 py-4 align-middle">
+                                    <p class="whitespace-nowrap text-sm font-semibold text-[#365F65]">
+                                        {{ $tenant?->nomor_kerja_sama_tampil ?? ($kerjaSama?->nomor_kerja_sama ?? '-') }}
+                                    </p>
+                                </td>
+
+                                {{-- MITRA: ROWSPAN --}}
                                 @if ($barisPertama)
-
-                                    <td
-                                        rowspan="{{ $jumlahBarisKelompok }}"
-                                        class="border-l border-r border-[#EEF2F1] px-4 py-4 align-middle"
-                                    >
-
-                                        <p class="whitespace-nowrap text-sm font-semibold text-[#365F65]">
-                                            {{ $kerjaSama?->nomor_kerja_sama ?? '-' }}
-                                        </p>
-
-                                    </td>
-
-
-                                    {{-- MITRA: ROWSPAN --}}
                                     <td
                                         rowspan="{{ $jumlahBarisKelompok }}"
                                         class="border-r border-[#EEF2F1] px-4 py-4 align-middle"
                                     >
-
                                         <p class="min-w-[140px] text-sm font-semibold text-[#365F65]">
                                             {{ $baris['mitra'] }}
                                         </p>
-
                                     </td>
-
                                 @endif
 
 
@@ -1527,6 +1497,18 @@ document.addEventListener('DOMContentLoaded', function () {
                                         </p>
                                     @endif
 
+                                </td>
+
+                                {{-- MASA KONTRAK: tanggal mulai dan berakhir --}}
+                                <td class="whitespace-nowrap px-4 py-4 align-middle text-xs text-[#527D82]">
+                                    @if ($tanggalAwal && $tanggalAkhir)
+                                        <p><span class="text-[#8BA5A2]">Mulai</span>
+                                            <span class="font-semibold">{{ Carbon::parse($tanggalAwal)->format('d M Y') }}</span></p>
+                                        <p class="mt-1"><span class="text-[#8BA5A2]">Berakhir</span>
+                                            <span class="font-semibold">{{ Carbon::parse($tanggalAkhir)->format('d M Y') }}</span></p>
+                                    @else
+                                        <span class="text-[#A7B9B7]">-</span>
+                                    @endif
                                 </td>
 
 
@@ -1629,7 +1611,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
                                         <p class="mt-1 text-xs text-[#8BA5A2]">
                                             Aktivasi:
-                                            {{ $kerjaSama?->aktivasi?->nomor_pengajuan ?? '-' }}
+                                            {{ $tenant?->aktivasi?->nomor_pengajuan ?? '-' }}
                                         </p>
 
                                     @elseif ($kontrak->tanggal_pengakhiran)

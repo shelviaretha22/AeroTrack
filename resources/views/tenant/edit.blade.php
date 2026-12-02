@@ -106,8 +106,7 @@
         <div style="margin-bottom:24px;padding:24px 28px;border:1px solid #DCE6E4;border-radius:18px;background:#fff;box-shadow:0 4px 14px rgba(54,95,101,.05);">
             <h3 style="margin:0 0 18px;font-size:18px;font-weight:700;color:#365F65;">Informasi Tenant</h3>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;">
-                <div><label style="display:block;margin-bottom:8px;font-size:14px;font-weight:600;color:#527D82;">Nama Tenant *</label><input required name="nama_tenant" value="{{ old('nama_tenant',$tenant->nama_tenant) }}" style="width:100%;height:48px;padding:0 14px;border:1px solid #DCE6E4;border-radius:12px;background:#F7F9F8;"></div>
-                <div><label style="display:block;margin-bottom:8px;font-size:14px;font-weight:600;color:#527D82;">Brand *</label><select required name="brand_id" style="width:100%;height:48px;padding:0 14px;border:1px solid #DCE6E4;border-radius:12px;background:#F7F9F8;">@foreach($brands as $brand)<option value="{{ $brand->id }}" @selected(old('brand_id',$tenant->brand_id)==$brand->id)>{{ $brand->nama_brand }}</option>@endforeach</select></div>
+                <div><label style="display:block;margin-bottom:8px;font-size:14px;font-weight:600;color:#527D82;">Tenant (Brand)</label><div style="display:flex;align-items:center;height:48px;padding:0 14px;border:1px solid #DCE6E4;border-radius:12px;background:#EEF3F2;color:#365F65;font-weight:600;">{{ $tenant->brand?->nama_brand ?: $tenant->nama_tenant }}</div><p style="margin-top:6px;font-size:12px;color:#8BA5A2;">Nama tenant diatur di menu Kerja Sama.</p></div>
                 <div><label style="display:block;margin-bottom:8px;font-size:14px;font-weight:600;color:#527D82;">Tanggal Mulai Kerja Sama *</label><input required type="date" name="tanggal_mulai" value="{{ old('tanggal_mulai',optional($tenant->tanggal_mulai)->format('Y-m-d')) }}" style="width:100%;height:48px;padding:0 14px;border:1px solid #DCE6E4;border-radius:12px;background:#F7F9F8;"></div>
                 <div><label style="display:block;margin-bottom:8px;font-size:14px;font-weight:600;color:#527D82;">Tanggal Akhir Kerja Sama *</label><input required type="date" name="tanggal_berakhir" value="{{ old('tanggal_berakhir',optional($tenant->tanggal_berakhir)->format('Y-m-d')) }}" style="width:100%;height:48px;padding:0 14px;border:1px solid #DCE6E4;border-radius:12px;background:#F7F9F8;"></div>
             </div>
@@ -229,40 +228,6 @@
                         "
                     >
                         {{ $tenant->kerjaSama->brand ?? $tenant->nama_tenant ?? '-' }}
-                    </div>
-
-                </div>
-
-
-                {{-- JENIS USAHA --}}
-                <div
-                    style="
-                        display: grid;
-                        grid-template-columns: 220px 1fr;
-                        gap: 24px;
-                        padding: 20px 0;
-                        border-bottom: 1px solid #EEF2F1;
-                    "
-                >
-
-                    <div
-                        style="
-                            font-size: 14px;
-                            font-weight: 600;
-                            color: #527D82;
-                        "
-                    >
-                        Jenis Usaha
-                    </div>
-
-                    <div
-                        style="
-                            font-size: 15px;
-                            font-weight: 400;
-                            color: #365F65;
-                        "
-                    >
-                        {{ $tenant->kerjaSama->jenis_usaha ?? $tenant->jenis_usaha ?? '-' }}
                     </div>
 
                 </div>

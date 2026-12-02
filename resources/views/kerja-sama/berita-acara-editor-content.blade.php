@@ -138,13 +138,16 @@
             </tr>
         </thead>
         <tbody>
-            <tr>
-                <td style="text-align: center;">1.</td>
-                <td>{{ $lokasi->kode_tampilan ?? '................................' }}</td>
-                <td>{{ $lokasi->lokasi ?? '................................' }}</td>
-                <td style="text-align: center;">{{ $formatNilai($lokasi->luas_area ?? null) }}</td>
-                <td>................................</td>
-            </tr>
+            @foreach (($tenants ?? collect([$tenant])) as $noLokasi => $tenantItem)
+                @php $lokasiItem = $tenantItem?->lokasi; @endphp
+                <tr>
+                    <td style="text-align: center;">{{ $noLokasi + 1 }}.</td>
+                    <td>{{ $lokasiItem->kode_tampilan ?? '................................' }}</td>
+                    <td>{{ $lokasiItem->lokasi ?? '................................' }}</td>
+                    <td style="text-align: center;">{{ $formatNilai($lokasiItem->luas_area ?? null) }}</td>
+                    <td>................................</td>
+                </tr>
+            @endforeach
         </tbody>
     </table>
 
@@ -167,10 +170,12 @@
         <li>
             Brand dan detail produk:
             <table style="width: 100%;">
-                <tr>
-                    <td style="width: 25%;">Brand</td>
-                    <td>: {{ $tenant->nama_tenant ?? $kerjaSama->brand ?? '................................' }}</td>
-                </tr>
+                @foreach (($tenants ?? collect([$tenant])) as $tenantItem)
+                    <tr>
+                        <td style="width: 25%;">Brand {{ $loop->iteration }}</td>
+                        <td>: {{ $tenantItem->nama_tampilan ?? '................................' }}</td>
+                    </tr>
+                @endforeach
                 <tr>
                     <td>Detail Produk</td>
                     <td>: ................................................</td>

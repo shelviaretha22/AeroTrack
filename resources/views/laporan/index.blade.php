@@ -3,6 +3,12 @@
 @section('page-title', 'Laporan')
 
 @section('content')
+@if (session('error'))
+    <div class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700" role="alert">{{ session('error') }}</div>
+@endif
+@if (session('success'))
+    <div class="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-700" role="status">{{ session('success') }}</div>
+@endif
 
 @php
     $formatRupiah = fn ($nilai) => 'Rp ' . number_format((float) $nilai, 0, ',', '.');
@@ -1020,26 +1026,24 @@
             {{-- HEADER KOLOM --}}
             <thead class="bg-[#E3ECE9]">
                 <tr>
-                    <th class="w-[6%] px-5 py-3.5 text-left text-xs font-bold text-[#365F65]">
+                    <th class="w-[5%] px-5 py-3.5 text-left text-xs font-bold text-[#365F65]">
                         No.
                     </th>
-
-                    <th class="w-[19%] px-5 py-3.5 text-left text-xs font-bold text-[#365F65]">
+                    <th class="w-[14%] px-5 py-3.5 text-left text-xs font-bold text-[#365F65]">
                         No. Kerja Sama
                     </th>
-
-                    <th class="w-[27%] px-5 py-3.5 text-left text-xs font-bold text-[#365F65]">
-                        Mitra Usaha
+                    <th class="w-[20%] px-5 py-3.5 text-left text-xs font-bold text-[#365F65]">
+                        Tenant / Mitra
                     </th>
-
-                    <th class="w-[16%] px-5 py-3.5 text-left text-xs font-bold text-[#365F65]">
+                    <th class="w-[12%] px-5 py-3.5 text-left text-xs font-bold text-[#365F65]">
                         Kode Ruang
                     </th>
-
+                    <th class="w-[17%] px-5 py-3.5 text-left text-xs font-bold text-[#365F65]">
+                        Masa Kontrak
+                    </th>
                     <th class="w-[16%] px-5 py-3.5 text-center text-xs font-bold text-[#365F65]">
                         Status
                     </th>
-
                     <th class="w-[16%] px-5 py-3.5 text-center text-xs font-bold text-[#365F65]">
                         Aksi
                     </th>
@@ -1055,14 +1059,6 @@
                         $ks = $item['kerja_sama'];
                         $lokasiData = $item['lokasi'];
                         $status = $item['status_laporan'];
-
-                        $statusClass = match ($status) {
-                            'Aktif' => 'bg-[#E0F2E9] text-[#059669]',
-                            'Nonaktif' => 'bg-[#E8ECEB] text-[#64748B]',
-                            'Draft' => 'bg-[#FFF0D9] text-[#A16207]',
-                            'Belum Dibuat' => 'bg-[#E8ECEB] text-[#64748B]',
-                            default => 'bg-[#F1F6F4] text-[#527D82]',
-                        };
                     @endphp
 
                     <tr class="{{ $index % 2 === 0 ? 'bg-white' : 'bg-[#F6F9F8]' }} transition hover:bg-[#EDF4F1]">
@@ -1074,37 +1070,33 @@
 
                         {{-- NOMOR KERJA SAMA --}}
                         <td class="px-5 py-3.5 font-medium text-[#365F65]">
-                            {{ $ks->nomor_kerja_sama ?? '-' }}
+                            {{ $ks->nomor_kerja_sama_tampil }}
                         </td>
 
                         {{-- MITRA USAHA --}}
                         <td class="px-5 py-3.5">
-                            <span class="font-medium text-[#527D82]">
-                                {{ $ks->mitra_usaha ?? '-' }}
-                            </span>
-
-                            @if (filled($ks->brand))
-                                <span class="text-[#A8BDB9]"> · </span>
-                                <span class="text-[#8BA5A2]">
-                                    {{ $ks->brand }}
-                                </span>
-                            @endif
+                            <span class="font-semibold text-[#365F65]">{{ $ks->nama_tampilan }}</span>
+                            <span class="block text-xs text-[#8BA5A2]">{{ $ks->kerjaSama?->mitra_usaha ?? $ks->mitra_usaha ?? '-' }}</span>
                         </td>
 
                         {{-- KODE RUANG --}}
                         <td class="px-5 py-3.5 text-sm text-[#527D82]">
-                            {{ $lokasiData?->kode_ruang ?? '-' }}
+                            {{ $lokasiData?->kode_tampilan ?: ($lokasiData?->kode_ruang ?: '-') }}
+                        </td>
+
+                        {{-- MASA KONTRAK --}}
+                        <td class="whitespace-nowrap px-5 py-3.5 text-xs text-[#527D82]">
+                            @if ($ks->tanggal_mulai && $ks->tanggal_berakhir)
+                                {{ $ks->tanggal_mulai->format('d M Y') }}<br>
+                                <span class="text-[#8BA5A2]">s.d.</span> {{ $ks->tanggal_berakhir->format('d M Y') }}
+                            @else
+                                <span class="text-[#A7B9B7]">-</span>
+                            @endif
                         </td>
 
                         {{-- STATUS --}}
                         <td class="px-5 py-3.5 text-center">
-                            <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold {{ $statusClass }}">
-
-                                <span class="h-1.5 w-1.5 rounded-full bg-current"></span>
-
-                                {{ $status }}
-
-                            </span>
+<x-status-badge :status="$status" />
                         </td>
 
                         {{-- AKSI --}}
@@ -1122,7 +1114,7 @@
                 @empty
 
                     <tr class="bg-white">
-                        <td colspan="6" class="px-5 py-12 text-center">
+                        <td colspan="7" class="px-5 py-12 text-center">
 
                             <div class="flex flex-col items-center">
 

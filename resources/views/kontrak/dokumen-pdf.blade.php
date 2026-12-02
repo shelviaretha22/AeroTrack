@@ -127,12 +127,13 @@
         ?? $tenant?->mitra_usaha
         ?? '-';
 
-    $brand = $kerjaSama?->brand
-        ?? $tenant?->nama_tenant
+    $brand = $tenant?->nama_tampilan
+        ?? $kerjaSama?->brand
         ?? '-';
 
-    $jenisUsaha = $kerjaSama?->jenis_usaha
-        ?? $tenant?->jenis_usaha
+    // Kegiatan usaha berupa kalimat (bukan kategori), diturunkan dari jenis usaha tenant.
+    $jenisUsaha = $tenant?->kegiatan_usaha
+        ?? $kerjaSama?->jenis_usaha
         ?? '-';
 
     $npwp = $tenant?->npwp ?? '-';
@@ -492,7 +493,7 @@
     </p>
 
     <p>
-        UNTUK KEGIATAN USAHA {{ $jenisUsaha }}
+        UNTUK KEGIATAN USAHA {{ mb_strtoupper($jenisUsaha) }}
     </p>
 
     <p>

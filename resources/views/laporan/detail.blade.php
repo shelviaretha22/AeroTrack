@@ -1,13 +1,15 @@
 @extends('layouts.app')
 
+@section('page-title', 'Laporan')
+
 @section('content')
 @php
-    $tenant = $kerjaSama->tenant;
-    $lokasi = $kerjaSama->lokasi;
-    $kontrak = $kerjaSama->kontrakTerbaru;
-    $aktivasis = $kerjaSama->aktivasis ?? collect();
-    $aktivasiTerbaru = $aktivasis->sortByDesc('created_at')->first();
-    $progres = $kerjaSama->progres;
+    // Laporan detail per TENANT; $kerjaSama hanya data induk (PT / mitra).
+    $lokasi = $tenant->lokasi;
+    $kontrak = $tenant->kontraks->sortByDesc('id')->first();
+    $aktivasis = $tenant->aktivasis ?? collect();
+    $aktivasiTerbaru = $aktivasis->sortByDesc('id')->first();
+    $progres = $tenant->progres;
 
     $statusLaporan = $kontrak->status
         ?? $kerjaSama->status
@@ -81,13 +83,15 @@
 
                 <div class="min-w-0">
                     <h2 class="text-xl font-bold text-slate-800">
-                        {{ $kerjaSama->mitra_usaha ?? $tenant->nama_tenant ?? '-' }}
+                        {{ $tenant->nama_tampilan }}
                     </h2>
 
                     <p class="mt-1 text-sm text-slate-600">
-                        {{ $kerjaSama->brand ?? '-' }}
+                        {{ $kerjaSama->mitra_usaha ?? '-' }}
                         <span class="mx-2 text-slate-300">|</span>
-                        {{ $kerjaSama->jenis_usaha ?? '-' }}
+                        {{ $tenant->jenis_usaha ?? '-' }}
+                        <span class="mx-2 text-slate-300">|</span>
+                        {{ $tenant->nomor_kerja_sama_tampil }}
                     </p>
                 </div>
             </div>
@@ -96,22 +100,16 @@
                 <div>
                     <p class="text-xs text-slate-500">Periode Kerja Sama</p>
                     <p class="mt-1 text-sm font-semibold text-slate-700">
-                        {{ $formatTanggal($kerjaSama->tanggal_mulai) }}
+                        {{ $formatTanggal($tenant->tanggal_mulai) }}
                         <span class="text-slate-400">–</span>
-                        {{ $formatTanggal($kerjaSama->tanggal_berakhir) }}
+                        {{ $formatTanggal($tenant->tanggal_berakhir) }}
                     </p>
                 </div>
 
                 <div class="h-10 w-px bg-teal-100 hidden lg:block"></div>
 
                 <div>
-                    <span class="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold
-                        {{ $statusAktif ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700' }}">
-                        <span class="h-2 w-2 rounded-full
-                            {{ $statusAktif ? 'bg-green-600' : 'bg-amber-500' }}">
-                        </span>
-                        {{ $statusLaporan }}
-                    </span>
+                    <x-status-badge :status="$statusLaporan" />
                 </div>
             </div>
 
@@ -180,7 +178,7 @@
                 </div>
                 <div class="detail-field">
                     <span>Jenis Usaha</span>
-                    <strong>{{ $kerjaSama->jenis_usaha ?? '-' }}</strong>
+                    <strong>{{ $tenant->jenis_usaha ?? '-' }}</strong>
                 </div>
 
                 <div class="detail-field">
@@ -195,12 +193,12 @@
 
                 <div class="detail-field">
                     <span>Tanggal Mulai</span>
-                    <strong>{{ $formatTanggal($kerjaSama->tanggal_mulai) }}</strong>
+                    <strong>{{ $formatTanggal($tenant->tanggal_mulai) }}</strong>
                 </div>
 
                 <div class="detail-field">
                     <span>Tanggal Berakhir</span>
-                    <strong>{{ $formatTanggal($kerjaSama->tanggal_berakhir) }}</strong>
+                    <strong>{{ $formatTanggal($tenant->tanggal_berakhir) }}</strong>
                 </div>
 
                 <div class="detail-field">
@@ -229,18 +227,18 @@
                         <div class="flex items-center gap-3">
                             <div class="document-icon"><i class="fas fa-file-pdf"></i></div>
                             <div>
-                                <p class="text-sm font-semibold text-slate-700">Berita Acara Kerja Sama</p>
-                                @if($kerjaSama->berita_acara_path)
+                                <p class="text-sm font-semibold text-slate-700">Berita Acara Tenant</p>
+                                @if($tenant->berita_acara_path)
                                     <p class="mt-1 text-xs text-slate-400">
-                                        {{ $infoDokumen($kerjaSama->berita_acara_path) ? 'Tersimpan: '.$infoDokumen($kerjaSama->berita_acara_path) : 'File tidak ditemukan di penyimpanan.' }}
+                                        {{ $infoDokumen($tenant->berita_acara_path) ? 'Tersimpan: '.$infoDokumen($tenant->berita_acara_path) : 'File tidak ditemukan di penyimpanan.' }}
                                     </p>
                                 @else
                                     <p class="mt-1 text-xs text-slate-400">Belum tersedia</p>
                                 @endif
                             </div>
                         </div>
-                        @if($kerjaSama->berita_acara_path)
-                            <a href="{{ route('kerja-sama.berita-acara.pdf', $kerjaSama->id) }}" target="_blank" class="text-sm font-semibold text-teal-700 hover:underline">Lihat File</a>
+                        @if($tenant->berita_acara_path)
+                            <a href="{{ route('tenant.ba.draft', $tenant->id) }}" target="_blank" class="text-sm font-semibold text-teal-700 hover:underline">Lihat File</a>
                         @else
                             <span class="text-xs text-slate-400">Belum tersedia</span>
                         @endif
@@ -251,15 +249,15 @@
                             <div class="document-icon"><i class="fas fa-file-pdf"></i></div>
                             <div>
                                 <p class="text-sm font-semibold text-slate-700">Berita Acara Final</p>
-                                @if($kerjaSama->berita_acara_final_path)
-                                    <p class="mt-1 text-xs text-slate-400">Diunggah: {{ $formatTanggal($kerjaSama->berita_acara_final_uploaded_at) }}</p>
+                                @if($tenant->berita_acara_final_path)
+                                    <p class="mt-1 text-xs text-slate-400">Diunggah: {{ $formatTanggal($tenant->berita_acara_final_uploaded_at) }}</p>
                                 @else
                                     <p class="mt-1 text-xs text-slate-400">Belum tersedia</p>
                                 @endif
                             </div>
                         </div>
-                        @if($kerjaSama->berita_acara_final_path)
-                            <a href="{{ route('kerja-sama.berita-acara.final', $kerjaSama->id) }}" target="_blank" class="text-sm font-semibold text-teal-700 hover:underline">Lihat File</a>
+                        @if($tenant->berita_acara_final_path)
+                            <a href="{{ route('tenant.ba.final', $tenant->id) }}" target="_blank" class="text-sm font-semibold text-teal-700 hover:underline">Lihat File</a>
                         @else
                             <span class="text-xs text-slate-400">Belum tersedia</span>
                         @endif
@@ -297,7 +295,7 @@
 
                     <div class="detail-field">
                         <span>Mitra Usaha</span>
-                        <strong>{{ $tenant->mitra_usaha ?? $kerjaSama->mitra_usaha ?? '-' }}</strong>
+                        <strong>{{ $kerjaSama->mitra_usaha ?? $tenant->mitra_usaha ?? '-' }}</strong>
                     </div>
 
                     <div class="detail-field">
@@ -410,7 +408,7 @@
 
                     <div class="detail-field">
                         <span>Kode Ruang</span>
-                        <strong>{{ $lokasi->kode_ruang ?? '-' }}</strong>
+                        <strong>{{ $lokasi->kode_tampilan ?? ($lokasi->kode_ruang ?? '-') }}</strong>
                     </div>
 
                     <div class="detail-field">
@@ -548,7 +546,7 @@
             <div class="rounded-2xl border border-slate-200 bg-white p-6">
                 <h3 class="mb-5 font-semibold text-slate-800">Riwayat Aktivasi</h3>
 
-                @forelse($kerjaSama->aktivasiRiwayats as $riwayat)
+                @forelse($tenant->aktivasiRiwayats as $riwayat)
                     <div class="flex gap-4 border-l-2 border-teal-200 pb-5 pl-4 last:pb-0">
                         <div class="min-w-0">
                             <p class="text-sm font-semibold text-slate-700">
@@ -801,12 +799,7 @@
                                         $statusInvoice = strtolower($item->status_invoice ?? '');
                                     @endphp
 
-                                    <span class="inline-flex rounded-full px-3 py-1 text-xs font-semibold
-                                        {{ $statusInvoice === 'sudah diberikan' || $statusInvoice === 'lunas'
-                                            ? 'bg-green-100 text-green-700'
-                                            : 'bg-amber-100 text-amber-700' }}">
-                                        {{ $item->status_invoice ?? 'Belum diberikan' }}
-                                    </span>
+                                    <x-status-badge :status="$item->status_invoice ?? 'Belum diberikan'" :lebar="false" />
                                 </td>
                             </tr>
                         @empty

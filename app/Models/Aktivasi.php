@@ -11,6 +11,7 @@ class Aktivasi extends Model
 
     protected $fillable = [
         'kerja_sama_id',
+        'tenant_id',
         'nomor_pengajuan',
         'tanggal_pengajuan',
         'surat_pengajuan_path',
@@ -35,5 +36,11 @@ class Aktivasi extends Model
     public function kerjaSama(): BelongsTo
     {
         return $this->belongsTo(KerjaSama::class);
+    }
+
+    /** Aktivasi berjalan per tenant. */
+    public function tenant(): BelongsTo
+    {
+        return $this->belongsTo(Tenant::class);
     }
 }

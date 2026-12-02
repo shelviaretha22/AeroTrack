@@ -197,12 +197,12 @@
                         color: #365F65;
                     "
                 >
-                    {{ $tenant->kerjaSama->brand ?? $tenant->nama_tenant ?? '-' }}
+                    {{ $tenant->nama_tampilan ?: '-' }}
                 </div>
             </div>
 
 
-            {{-- JENIS USAHA --}}
+            {{-- NOMOR KERJA SAMA, MASA KONTRAK --}}
             <div
                 style="
                     display: grid;
@@ -212,27 +212,48 @@
                     border-bottom: 1px solid #EEF2F1;
                 "
             >
-                <div
-                    style="
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: #527D82;
-                    "
-                >
-                    Jenis Usaha
-                </div>
-
-                <div
-                    style="
-                        font-size: 15px;
-                        font-weight: 400;
-                        color: #365F65;
-                    "
-                >
-                    {{ $tenant->kerjaSama->jenis_usaha ?? $tenant->jenis_usaha ?? '-' }}
-                </div>
+                <div style="font-size: 14px; font-weight: 600; color: #527D82;">Nomor Kerja Sama</div>
+                <div style="font-size: 15px; font-weight: 400; color: #365F65;">{{ $tenant->nomor_kerja_sama_tampil }}</div>
             </div>
 
+            <div
+                style="
+                    display: grid;
+                    grid-template-columns: 220px 1fr;
+                    gap: 24px;
+                    padding: 20px 0;
+                    border-bottom: 1px solid #EEF2F1;
+                "
+            >
+                <div style="font-size: 14px; font-weight: 600; color: #527D82;">Tanggal Mulai</div>
+                <div style="font-size: 15px; font-weight: 400; color: #365F65;">{{ $tenant->tanggal_mulai ? $tenant->tanggal_mulai->translatedFormat('d F Y') : '-' }}</div>
+            </div>
+
+            <div
+                style="
+                    display: grid;
+                    grid-template-columns: 220px 1fr;
+                    gap: 24px;
+                    padding: 20px 0;
+                    border-bottom: 1px solid #EEF2F1;
+                "
+            >
+                <div style="font-size: 14px; font-weight: 600; color: #527D82;">Tanggal Berakhir</div>
+                <div style="font-size: 15px; font-weight: 400; color: #365F65;">{{ $tenant->tanggal_berakhir ? $tenant->tanggal_berakhir->translatedFormat('d F Y') : '-' }}</div>
+            </div>
+
+            <div
+                style="
+                    display: grid;
+                    grid-template-columns: 220px 1fr;
+                    gap: 24px;
+                    padding: 20px 0;
+                    border-bottom: 1px solid #EEF2F1;
+                "
+            >
+                <div style="font-size: 14px; font-weight: 600; color: #527D82;">Status Kontrak</div>
+                <div style="font-size: 15px; font-weight: 400; color: #365F65;">{{ $tenant->statusKontrakDokumen() }} · Aktivasi: {{ $tenant->statusAktivasi() }}</div>
+            </div>
 
             {{-- BENTUK KERJA SAMA --}}
             <div
