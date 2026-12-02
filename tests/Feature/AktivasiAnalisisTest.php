@@ -10,7 +10,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-function buatKs(string $mitra, ?string $statusAktivasi, ?int $hariPengajuan, ?int $hariKeputusan, ?array $tenant, ?string $terminal): KerjaSama
+/**
+ * Membuat satu PT + satu tenant (+ aktivasi tenant). Aktivasi berjalan per
+ * tenant, jadi helper ini mengembalikan Tenant; id-nya dipakai sebagai
+ * parameter "kerja_sama" pada drill-down.
+ * $gtoRs = [gto, revenue_sharing] atau null bila belum ada data GTO.
+ */
+function buatKs(string $mitra, ?string $statusAktivasi, ?int $hariPengajuan, ?int $hariKeputusan, ?array $gtoRs, ?string $terminal): Tenant
 {
     $ks = KerjaSama::forceCreate([
         'mitra_usaha' => $mitra, 'brand' => "Brand $mitra", 'jenis_usaha' => 'F&B',
@@ -18,32 +24,30 @@ function buatKs(string $mitra, ?string $statusAktivasi, ?int $hariPengajuan, ?in
         'status' => 'Draft', 'pic_commercial' => 'PIC',
     ]);
 
+    $t = Tenant::forceCreate([
+        'kerja_sama_id' => $ks->id, 'nama_tenant' => $mitra, 'mitra_usaha' => $mitra, 'jenis_usaha' => 'F&B',
+        'bentuk_kerja_sama' => 'Revenue Sharing', 'nama_pic' => 'PIC', 'no_hp_pic' => '0800',
+        'gto' => $gtoRs[0] ?? null, 'revenue_sharing' => $gtoRs[1] ?? null,
+    ]);
+
     if ($statusAktivasi) {
         Aktivasi::forceCreate([
-            'kerja_sama_id' => $ks->id, 'nomor_pengajuan' => 'AKT-' . $ks->id,
+            'kerja_sama_id' => $ks->id, 'tenant_id' => $t->id, 'nomor_pengajuan' => 'AKT-' . $t->id,
             'tanggal_pengajuan' => now()->subDays($hariPengajuan)->toDateString(),
             'tanggal_keputusan' => $hariKeputusan !== null ? now()->subDays($hariKeputusan)->toDateString() : null,
             'status' => $statusAktivasi,
         ]);
     }
 
-    if ($tenant) {
-        $t = Tenant::forceCreate([
-            'kerja_sama_id' => $ks->id, 'nama_tenant' => $mitra, 'mitra_usaha' => $mitra, 'jenis_usaha' => 'F&B',
-            'bentuk_kerja_sama' => 'Revenue Sharing', 'nama_pic' => 'PIC', 'no_hp_pic' => '0800',
-            'gto' => $tenant[0], 'revenue_sharing' => $tenant[1],
+    if ($terminal) {
+        Lokasi::create([
+            'terminal' => $terminal, 'lantai' => '1', 'jenis_ruangan' => 'Store',
+            'kode_ruang' => "$terminal-$mitra", 'lokasi' => "Ruang $mitra", 'luas_area' => 10,
+            'status' => 'Terisi', 'tenant_id' => $t->id,
         ]);
-
-        if ($terminal) {
-            Lokasi::create([
-                'terminal' => $terminal, 'lantai' => '1', 'jenis_ruangan' => 'Store',
-                'kode_ruang' => "$terminal-$mitra", 'lokasi' => "Ruang $mitra", 'luas_area' => 10,
-                'status' => 'Terisi', 'tenant_id' => $t->id,
-            ]);
-        }
     }
 
-    return $ks;
+    return $t;
 }
 
 beforeEach(function () {
@@ -55,7 +59,7 @@ beforeEach(function () {
     $this->ks5 = buatKs('E', null, null, null, null, null);                         // Menunggu BA
 });
 
-it('drilldown: status -> terminal -> kerja sama -> riwayat', function () {
+it('drilldown: status -> terminal -> tenant -> riwayat', function () {
     $r = $this->actingAs($this->user)->getJson(route('aktivasi.drilldown'))->assertOk()->json();
     expect($r['kunci'])->toBe('status')
         ->and(count($r['items']))->toBe(5)
@@ -77,7 +81,7 @@ it('drilldown: status -> terminal -> kerja sama -> riwayat', function () {
     expect($r['kunci'])->toBe('kerja_sama')->and(count($r['daftar']))->toBe(1)
         ->and($r['daftar'][0]['mitra'])->toBe('B')->and($r['daftar'][0]['umur_hari'])->toBe(20);
 
-    AktivasiRiwayat::forceCreate(['kerja_sama_id' => $this->ks2->id, 'user_id' => $this->user->id, 'komponen' => 'Aktivasi', 'keterangan' => 'Pengajuan dikirim']);
+    AktivasiRiwayat::forceCreate(['kerja_sama_id' => $this->ks2->kerja_sama_id, 'tenant_id' => $this->ks2->id, 'user_id' => $this->user->id, 'komponen' => 'Aktivasi', 'keterangan' => 'Pengajuan dikirim']);
     $r = $this->actingAs($this->user)->getJson(route('aktivasi.drilldown', ['status' => 'Menunggu Keputusan', 'terminal' => 'T1', 'kerja_sama' => $this->ks2->id]))->json();
     expect($r['kunci'])->toBe('riwayat')->and(count($r['riwayat']))->toBe(1)
         ->and($r['riwayat'][0]['oleh'])->toBe($this->user->name)->and($r['ks']['mitra'])->toBe('B');
@@ -113,7 +117,7 @@ it('what-if: bawaan menghitung aktif, potensi, dan SLA', function () {
         ->and($r['skenario']['potensi_tahun'])->toEqual(288000000)
         // SLA 14 hari: hanya B (20 hari) yang lewat
         ->and($r['sla']['melewati'])->toBe(1)->and($r['sla']['dari'])->toBe(2)
-        ->and($r['sla']['terlama'][0]['mitra'])->toBe('B')->and($r['sla']['terlama'][0]['lewat'])->toBeTrue();
+        ->and($r['sla']['terlama'][0]['mitra'])->toBe('B - B')->and($r['sla']['terlama'][0]['lewat'])->toBeTrue(); // format "Mitra - Tenant"
 });
 
 it('what-if: parameter mengubah hasil', function () {
@@ -135,6 +139,10 @@ it('what-if: validasi dan login', function () {
 });
 
 it('what-if: tanpa data tidak error', function () {
+    // Aktivasi dihitung per tenant, jadi yang dikosongkan adalah tenant (dan turunannya).
+    Aktivasi::query()->delete();
+    Lokasi::query()->delete();
+    Tenant::query()->delete();
     KerjaSama::query()->delete();
     $this->actingAs($this->user)->getJson(route('aktivasi.whatif'))->assertOk()
         ->assertJsonPath('sekarang.total', 0)->assertJsonPath('skenario.tingkat', 0)->assertJsonPath('sla.dari', 0);
